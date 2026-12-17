@@ -139,7 +139,7 @@ impl BigString {
 }
 
 /// Finds the byte position of a zero-based set bit in a chunk bitmap.
-/// For larger indices, population counts narrow the search to one byte.
+/// The index must be smaller than the bitmap's population count.
 fn select_bit(mut bitmap: u128, mut index: usize) -> usize {
     debug_assert!(index < bitmap.count_ones() as usize);
     if index < 8 {
@@ -148,23 +148,35 @@ fn select_bit(mut bitmap: u128, mut index: usize) -> usize {
         }
         return bitmap.trailing_zeros() as usize;
     }
-    let mut position = 0;
-    for width in [64, 32, 16, 8] {
-        let lower = bitmap & ((1u128 << width) - 1);
-        let count = lower.count_ones() as usize;
-        if index >= count {
-            index -= count;
-            bitmap >>= width;
-            position += width;
-        }
-        if index == 0 {
-            return position + bitmap.trailing_zeros() as usize;
-        }
+    let low = bitmap as u64;
+    let low_count = low.count_ones() as usize;
+    let (word, base) = if index < low_count {
+        (low, 0)
+    } else {
+        index -= low_count;
+        ((bitmap >> 64) as u64, 64)
+    };
+
+    // Broadword byte-prefix counts, independently implemented from Vigna's method:
+    // https://vigna.di.unimi.it/ftp/papers/Broadword.pdf
+    let pairs = word - ((word >> 1) & 0x5555_5555_5555_5555);
+    let nibbles = (pairs & 0x3333_3333_3333_3333) + ((pairs >> 2) & 0x3333_3333_3333_3333);
+    let counts = (nibbles + (nibbles >> 4)) & 0x0f0f_0f0f_0f0f_0f0f;
+    let prefix = counts.wrapping_mul(0x0101_0101_0101_0101);
+    let target = (index as u64 + 1) * 0x0101_0101_0101_0101;
+    // The high bit in each lane prevents cross-byte borrows and marks prefixes >= target.
+    let matching = (prefix | 0x8080_8080_8080_8080).wrapping_sub(target) & 0x8080_8080_8080_8080;
+    let byte = matching.trailing_zeros() as usize / 8;
+    let preceding = if byte == 0 {
+        0
+    } else {
+        (prefix >> ((byte - 1) * 8)) as u8 as usize
+    };
+    let mut selected = (word >> (byte * 8)) as u8;
+    for _ in 0..index - preceding {
+        selected &= selected - 1;
     }
-    for _ in 0..index {
-        bitmap &= bitmap - 1;
-    }
-    position + bitmap.trailing_zeros() as usize
+    base + byte * 8 + selected.trailing_zeros() as usize
 }
 
 #[cfg(test)]
@@ -197,6 +209,22 @@ mod tests {
                 .enumerate()
             {
                 assert_eq!(select_bit(bitmap, index), position);
+            }
+        }
+    }
+
+    /// Selection handles all 16-bit patterns across byte and word boundaries.
+    #[test]
+    fn select_bit_matches_all_u16_patterns() {
+        for pattern in 0..=u16::MAX {
+            for shift in [0, 7, 56, 112] {
+                let bitmap = u128::from(pattern) << shift;
+                for (index, position) in (0..128)
+                    .filter(|&position| bitmap & (1u128 << position) != 0)
+                    .enumerate()
+                {
+                    assert_eq!(select_bit(bitmap, index), position);
+                }
             }
         }
     }
