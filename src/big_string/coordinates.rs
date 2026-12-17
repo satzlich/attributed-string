@@ -4,7 +4,7 @@
 use std::{cmp::Ordering, ops::Range};
 use sum_tree::{Bias, SeekTarget};
 
-use super::{AvailablePolicy, BigString, MetricPolicy, TextError, TextSummary};
+use super::{BigString, Counter, Off, TextError, TextSummary};
 
 /// The measurement used to locate an offset in tree summaries.
 #[derive(Clone, Copy)]
@@ -19,7 +19,7 @@ pub(crate) enum OffsetUnit {
 
 impl OffsetUnit {
     /// Returns the length measured in this unit.
-    fn measure<P: MetricPolicy>(self, summary: TextSummary<P>) -> usize {
+    fn measure<N: Counter, T: Counter>(self, summary: TextSummary<N, T>) -> usize {
         match self {
             Self::Bytes => summary.bytes,
             Self::Utf16 => summary.utf16,
@@ -76,15 +76,15 @@ offset_type!(
 /// A seek target measured in the requested coordinate system.
 struct OffsetPosition<O>(O);
 
-impl<'a, O: TextOffset, P: MetricPolicy> SeekTarget<'a, TextSummary<P>, TextSummary<P>>
+impl<'a, O: TextOffset, N: Counter, T: Counter> SeekTarget<'a, TextSummary<N, T>, TextSummary<N, T>>
     for OffsetPosition<O>
 {
-    fn cmp(&self, location: &TextSummary<P>, _: ()) -> Ordering {
+    fn cmp(&self, location: &TextSummary<N, T>, _: ()) -> Ordering {
         self.0.value().cmp(&O::UNIT.measure(*location))
     }
 }
 
-impl<P: AvailablePolicy> BigString<P> {
+impl<N: Counter, T: Counter> BigString<Off, N, T> {
     /// Converts an offset exactly, rejecting out-of-bounds and interior-scalar positions.
     pub(crate) fn convert_offset<S: TextOffset, D: TextOffset>(
         &self,
@@ -100,7 +100,7 @@ impl<P: AvailablePolicy> BigString<P> {
             return Ok(D::new(D::UNIT.measure(total)));
         }
 
-        let mut cursor = self.0.cursor::<TextSummary<P>>(());
+        let mut cursor = self.0.cursor::<TextSummary<N, T>>(());
         cursor.seek(&OffsetPosition(offset), Bias::Right);
         let chunk = cursor.item().expect("in-bounds offset must have a chunk");
         let start = *cursor.start();

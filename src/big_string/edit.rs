@@ -1,24 +1,26 @@
 //! Persistent slicing and editing operations.
 
-use std::{cmp::Ordering, ops::Range};
+use std::{cmp::Ordering, marker::PhantomData, ops::Range};
 use sum_tree::{Bias, SeekTarget, SumTree};
 
 use super::{
-    AvailablePolicy, BigString, ByteOffset, CHUNK_BYTES, Chunk, MIN_CHUNK_BYTES, MetricPolicy,
-    TextError, TextOffset, TextSummary,
+    BigString, ByteOffset, CHUNK_BYTES, Chunk, Counter, MIN_CHUNK_BYTES, Off, TextError,
+    TextOffset, TextSummary,
 };
 
 /// A byte offset used to seek within a text summary.
 #[derive(Clone, Copy)]
 pub(super) struct BytePosition(pub(super) usize);
 
-impl<'a, P: MetricPolicy> SeekTarget<'a, TextSummary<P>, TextSummary<P>> for BytePosition {
-    fn cmp(&self, location: &TextSummary<P>, _: ()) -> Ordering {
+impl<'a, N: Counter, T: Counter> SeekTarget<'a, TextSummary<N, T>, TextSummary<N, T>>
+    for BytePosition
+{
+    fn cmp(&self, location: &TextSummary<N, T>, _: ()) -> Ordering {
         self.0.cmp(&location.bytes)
     }
 }
 
-impl<P: AvailablePolicy> BigString<P> {
+impl<N: Counter, T: Counter> BigString<Off, N, T> {
     /// Returns a persistent slice of a half-open typed range.
     /// Both endpoints must be in bounds and on Unicode scalar boundaries.
     pub(crate) fn substring<O: TextOffset>(&self, range: Range<O>) -> Result<Self, TextError> {
@@ -77,7 +79,7 @@ impl<P: AvailablePolicy> BigString<P> {
             return self.clone();
         }
 
-        let mut cursor = self.0.cursor::<TextSummary<P>>(());
+        let mut cursor = self.0.cursor::<TextSummary<N, T>>(());
         cursor.seek(&BytePosition(range.start), Bias::Right);
         let mut result = SumTree::new(());
         let chunk = cursor.item().expect("nonempty slice must start in a chunk");
@@ -86,7 +88,7 @@ impl<P: AvailablePolicy> BigString<P> {
             let stop = range.end.min(cursor.end().bytes) - cursor.start().bytes;
             result.push(Chunk::new(&chunk.text[start..stop]), ());
             if range.end <= cursor.end().bytes {
-                return Self(result);
+                return Self(result, PhantomData);
             }
             cursor.next();
         }
@@ -98,7 +100,7 @@ impl<P: AvailablePolicy> BigString<P> {
                 result.push(Chunk::new(&chunk.text[..remaining]), ());
             }
         }
-        Self(result)
+        Self(result, PhantomData)
     }
 
     /// Appends a tree, merging or redistributing underfilled seam chunks.
@@ -127,7 +129,7 @@ impl<P: AvailablePolicy> BigString<P> {
         let second = (split < seam.len()).then(|| Chunk::new(&seam[split..]));
         let right_len = right.text.len();
         self.0.update_last(|last| *last = first, ());
-        let mut cursor = other.0.cursor::<TextSummary<P>>(());
+        let mut cursor = other.0.cursor::<TextSummary<N, T>>(());
         cursor.seek(&BytePosition(right_len), Bias::Right);
         if let Some(second) = second {
             self.0.push(second, ());

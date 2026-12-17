@@ -9,7 +9,7 @@ mod edit;
 pub(crate) mod metrics;
 
 use coordinates::{ByteOffset, TextOffset};
-use metrics::{AvailablePolicy, Basic, MetricPolicy, Toggle};
+use metrics::{Counter, Off};
 
 /// Maximum UTF-8 byte length of a chunk.
 const CHUNK_BYTES: usize = 128;
@@ -31,7 +31,7 @@ pub(crate) enum TextError {
 
 /// Additive UTF-8 byte, UTF-16 code-unit, and scalar counts for a subtree.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct TextSummary<P: MetricPolicy = Basic> {
+pub(crate) struct TextSummary<N: Counter = Off, T: Counter = Off> {
     /// UTF-8 byte count.
     pub(crate) bytes: usize,
     /// UTF-16 code-unit count.
@@ -39,12 +39,12 @@ pub(crate) struct TextSummary<P: MetricPolicy = Basic> {
     /// Unicode scalar count.
     pub(crate) scalars: usize,
     /// U+000A count when enabled.
-    newlines: <P::Newlines as Toggle>::Count,
+    newlines: N::Storage,
     /// U+0009 count when enabled.
-    tabs: <P::Tabs as Toggle>::Count,
+    tabs: T::Storage,
 }
 
-impl<P: MetricPolicy> ContextLessSummary for TextSummary<P> {
+impl<N: Counter, T: Counter> ContextLessSummary for TextSummary<N, T> {
     fn zero() -> Self {
         Self::default()
     }
@@ -54,25 +54,29 @@ impl<P: MetricPolicy> ContextLessSummary for TextSummary<P> {
         self.bytes += other.bytes;
         self.utf16 += other.utf16;
         self.scalars += other.scalars;
-        P::Newlines::add(&mut self.newlines, other.newlines);
-        P::Tabs::add(&mut self.tabs, other.tabs);
+        N::add(&mut self.newlines, other.newlines);
+        T::add(&mut self.tabs, other.tabs);
     }
 }
 
 /// An inline UTF-8 chunk indexed by byte-position bitmaps.
 #[derive(Clone, Debug)]
-struct Chunk<P: MetricPolicy = Basic> {
+struct Chunk<N: Counter = Off, T: Counter = Off> {
     /// Valid UTF-8, bounded by `CHUNK_BYTES`.
     text: ArrayString<CHUNK_BYTES>,
     /// Set at the first byte of each Unicode scalar.
     scalar_starts: u128,
     /// Set at each scalar start and one byte later for supplementary scalars.
     utf16_units: u128,
+    /// Set at each U+000A byte when newline tracking is enabled.
+    newline_bitmap: N::Bitmap,
+    /// Set at each U+0009 byte when tab tracking is enabled.
+    tab_bitmap: T::Bitmap,
     /// Selects the summary metrics without storing policy data.
-    policy: PhantomData<P>,
+    policy: PhantomData<(N, T)>,
 }
 
-impl<P: MetricPolicy> Chunk<P> {
+impl<N: Counter, T: Counter> Chunk<N, T> {
     /// Builds a chunk and indexes scalar starts and UTF-16 code units by byte position.
     fn new(text: &str) -> Self {
         let text = ArrayString::try_from(text).expect("chunk exceeds byte capacity");
@@ -85,40 +89,47 @@ impl<P: MetricPolicy> Chunk<P> {
                 utf16_units |= 1u128 << (byte + 1);
             }
         }
+        let newline_bitmap = N::bitmap(&text, b'\n');
+        let tab_bitmap = T::bitmap(&text, b'\t');
         Self {
             text,
             scalar_starts,
             utf16_units,
+            newline_bitmap,
+            tab_bitmap,
             policy: PhantomData,
         }
     }
 }
 
-impl<P: MetricPolicy> Item for Chunk<P> {
-    type Summary = TextSummary<P>;
+impl<N: Counter, T: Counter> Item for Chunk<N, T> {
+    type Summary = TextSummary<N, T>;
 
-    fn summary(&self, _: ()) -> TextSummary<P> {
+    fn summary(&self, _: ()) -> TextSummary<N, T> {
         TextSummary {
             bytes: self.text.len(),
             utf16: self.utf16_units.count_ones() as usize,
             scalars: self.scalar_starts.count_ones() as usize,
-            newlines: P::Newlines::count(&self.text, b'\n'),
-            tabs: P::Tabs::count(&self.text, b'\t'),
+            newlines: N::count(self.newline_bitmap),
+            tabs: T::count(self.tab_bitmap),
         }
     }
 }
 
 /// A persistent UTF-8 sequence backed by a sum tree.
 #[derive(Clone, Debug)]
-pub(crate) struct BigString<P: MetricPolicy = Basic>(SumTree<Chunk<P>>);
+pub(crate) struct BigString<G = Off, N: Counter = Off, T: Counter = Off>(
+    SumTree<Chunk<N, T>>,
+    PhantomData<G>,
+);
 
-impl<P: AvailablePolicy> Default for BigString<P> {
+impl<N: Counter, T: Counter> Default for BigString<Off, N, T> {
     fn default() -> Self {
-        Self(SumTree::default())
+        Self(SumTree::default(), PhantomData)
     }
 }
 
-impl<P: AvailablePolicy> BigString<P> {
+impl<N: Counter, T: Counter> BigString<Off, N, T> {
     /// Builds scalar-aligned chunks and their aggregate lengths.
     pub(crate) fn from_text(mut text: &str) -> Self {
         // Every tracked count is at most the UTF-8 byte length, so all
@@ -135,11 +146,11 @@ impl<P: AvailablePolicy> BigString<P> {
             text = rest;
             Some(Chunk::new(chunk))
         });
-        Self(SumTree::from_iter(chunks, ()))
+        Self(SumTree::from_iter(chunks, ()), PhantomData)
     }
 
     /// Returns the root's aggregate text lengths.
-    pub(crate) fn summary(&self) -> TextSummary<P> {
+    pub(crate) fn summary(&self) -> TextSummary<N, T> {
         *self.0.summary()
     }
 
@@ -149,7 +160,7 @@ impl<P: AvailablePolicy> BigString<P> {
     }
 }
 
-impl<P: AvailablePolicy> PartialEq for BigString<P> {
+impl<N: Counter, T: Counter> PartialEq for BigString<Off, N, T> {
     fn eq(&self, other: &Self) -> bool {
         self.summary().bytes == other.summary().bytes
             && self
@@ -159,7 +170,7 @@ impl<P: AvailablePolicy> PartialEq for BigString<P> {
     }
 }
 
-impl<P: AvailablePolicy> Eq for BigString<P> {}
+impl<N: Counter, T: Counter> Eq for BigString<Off, N, T> {}
 
 #[cfg(test)]
 mod metric_tests;
