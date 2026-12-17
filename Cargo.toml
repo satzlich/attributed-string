@@ -6,3 +6,5 @@ rust-version = "1.90"
 license = "Apache-2.0"
 
 [dependencies]
+arrayvec = "0.7"
+gpui_sum_tree = "0.3.0"

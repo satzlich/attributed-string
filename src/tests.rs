@@ -1,5 +1,7 @@
 //! Flat-string reference helpers and boundary tests for future text storage.
 
+use crate::big_string::BigString;
+
 /// Describes why an offset cannot be mapped to a scalar boundary.
 #[derive(Debug, PartialEq, Eq)]
 enum OffsetError {
@@ -136,4 +138,34 @@ fn rejects_offset_inside_surrogate_pair() {
         Err(OffsetError::NotScalarBoundary)
     );
     assert_eq!(utf16_to_byte("a😀é", 3), Ok(5));
+}
+
+/// Checks chunked text and root summaries against the flat-string oracle.
+#[test]
+fn chunked_text_matches_flat_oracle() {
+    let mut samples = corpus();
+    for scalar in ['é', '日', '😀'] {
+        for padding in 125..=128 {
+            samples.push(format!("{}{scalar}end", "a".repeat(padding)));
+        }
+    }
+    samples.push("é😀\n".repeat(12_000));
+
+    for text in samples {
+        let tree = BigString::from_text(&text);
+        let chunks: Vec<_> = tree.chunks().collect();
+        let expected = counts(&text);
+        let summary = tree.summary();
+
+        assert_eq!(chunks.concat(), text);
+        assert!(
+            chunks
+                .iter()
+                .all(|chunk| !chunk.is_empty() && chunk.len() <= 128)
+        );
+        assert_eq!(summary.bytes, expected.bytes);
+        assert_eq!(summary.utf16, expected.utf16);
+        assert_eq!(summary.scalars, expected.scalars);
+        assert_eq!(tree.clone(), tree);
+    }
 }
