@@ -1,12 +1,15 @@
 //! Private persistent text storage with aggregate Unicode lengths.
 
 use arrayvec::ArrayString;
+use std::marker::PhantomData;
 use sum_tree::{ContextLessSummary, Item, SumTree};
 
 pub(crate) mod coordinates;
 mod edit;
+pub(crate) mod metrics;
 
 use coordinates::{ByteOffset, TextOffset};
+use metrics::{AvailablePolicy, Basic, MetricPolicy, Toggle};
 
 /// Maximum UTF-8 byte length of a chunk.
 const CHUNK_BYTES: usize = 128;
@@ -28,16 +31,20 @@ pub(crate) enum TextError {
 
 /// Additive UTF-8 byte, UTF-16 code-unit, and scalar counts for a subtree.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct TextSummary {
+pub(crate) struct TextSummary<P: MetricPolicy = Basic> {
     /// UTF-8 byte count.
     pub(crate) bytes: usize,
     /// UTF-16 code-unit count.
     pub(crate) utf16: usize,
     /// Unicode scalar count.
     pub(crate) scalars: usize,
+    /// U+000A count when enabled.
+    newlines: <P::Newlines as Toggle>::Count,
+    /// U+0009 count when enabled.
+    tabs: <P::Tabs as Toggle>::Count,
 }
 
-impl ContextLessSummary for TextSummary {
+impl<P: MetricPolicy> ContextLessSummary for TextSummary<P> {
     fn zero() -> Self {
         Self::default()
     }
@@ -47,21 +54,25 @@ impl ContextLessSummary for TextSummary {
         self.bytes += other.bytes;
         self.utf16 += other.utf16;
         self.scalars += other.scalars;
+        P::Newlines::add(&mut self.newlines, other.newlines);
+        P::Tabs::add(&mut self.tabs, other.tabs);
     }
 }
 
 /// An inline UTF-8 chunk indexed by byte-position bitmaps.
 #[derive(Clone, Debug)]
-struct Chunk {
+struct Chunk<P: MetricPolicy = Basic> {
     /// Valid UTF-8, bounded by `CHUNK_BYTES`.
     text: ArrayString<CHUNK_BYTES>,
     /// Set at the first byte of each Unicode scalar.
     scalar_starts: u128,
     /// Set at each scalar start and one byte later for supplementary scalars.
     utf16_units: u128,
+    /// Selects the summary metrics without storing policy data.
+    policy: PhantomData<P>,
 }
 
-impl Chunk {
+impl<P: MetricPolicy> Chunk<P> {
     /// Builds a chunk and indexes scalar starts and UTF-16 code units by byte position.
     fn new(text: &str) -> Self {
         let text = ArrayString::try_from(text).expect("chunk exceeds byte capacity");
@@ -78,31 +89,40 @@ impl Chunk {
             text,
             scalar_starts,
             utf16_units,
+            policy: PhantomData,
         }
     }
 }
 
-impl Item for Chunk {
-    type Summary = TextSummary;
+impl<P: MetricPolicy> Item for Chunk<P> {
+    type Summary = TextSummary<P>;
 
-    fn summary(&self, _: ()) -> TextSummary {
+    fn summary(&self, _: ()) -> TextSummary<P> {
         TextSummary {
             bytes: self.text.len(),
             utf16: self.utf16_units.count_ones() as usize,
             scalars: self.scalar_starts.count_ones() as usize,
+            newlines: P::Newlines::count(&self.text, b'\n'),
+            tabs: P::Tabs::count(&self.text, b'\t'),
         }
     }
 }
 
 /// A persistent UTF-8 sequence backed by a sum tree.
-#[derive(Clone, Debug, Default)]
-pub(crate) struct BigString(SumTree<Chunk>);
+#[derive(Clone, Debug)]
+pub(crate) struct BigString<P: MetricPolicy = Basic>(SumTree<Chunk<P>>);
 
-impl BigString {
+impl<P: AvailablePolicy> Default for BigString<P> {
+    fn default() -> Self {
+        Self(SumTree::default())
+    }
+}
+
+impl<P: AvailablePolicy> BigString<P> {
     /// Builds scalar-aligned chunks and their aggregate lengths.
     pub(crate) fn from_text(mut text: &str) -> Self {
-        // Every scalar and UTF-16 length is at most its UTF-8 byte length, so
-        // all nonnegative subtree totals are bounded by the input slice length.
+        // Every tracked count is at most the UTF-8 byte length, so all
+        // nonnegative subtree totals are bounded by the input slice length.
         let chunks = std::iter::from_fn(|| {
             if text.is_empty() {
                 return None;
@@ -119,7 +139,7 @@ impl BigString {
     }
 
     /// Returns the root's aggregate text lengths.
-    pub(crate) fn summary(&self) -> TextSummary {
+    pub(crate) fn summary(&self) -> TextSummary<P> {
         *self.0.summary()
     }
 
@@ -129,7 +149,7 @@ impl BigString {
     }
 }
 
-impl PartialEq for BigString {
+impl<P: AvailablePolicy> PartialEq for BigString<P> {
     fn eq(&self, other: &Self) -> bool {
         self.summary().bytes == other.summary().bytes
             && self
@@ -139,7 +159,9 @@ impl PartialEq for BigString {
     }
 }
 
-impl Eq for BigString {}
+impl<P: AvailablePolicy> Eq for BigString<P> {}
 
+#[cfg(test)]
+mod metric_tests;
 #[cfg(test)]
 mod tests;

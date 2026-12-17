@@ -5,6 +5,9 @@ use sum_tree::Item;
 
 use super::{edit::result_length, *};
 
+type BigString = super::BigString<Basic>;
+type Chunk = super::Chunk<Basic>;
+
 /// Checks text, aggregate lengths, and chunk bounds against a flat string.
 fn assert_matches(tree: &BigString, text: &str) {
     assert_eq!(tree.chunks().collect::<String>(), text);
@@ -14,6 +17,8 @@ fn assert_matches(tree: &BigString, text: &str) {
             bytes: text.len(),
             utf16: text.encode_utf16().count(),
             scalars: text.chars().count(),
+            newlines: (),
+            tabs: (),
         }
     );
     assert!(
@@ -25,7 +30,8 @@ fn assert_matches(tree: &BigString, text: &str) {
 /// Identical text compares equal even when stored in different chunks.
 #[test]
 fn equality_ignores_chunk_boundaries() {
-    let split = BigString(SumTree::from_iter([Chunk::new("a"), Chunk::new("😀é")], ()));
+    let split =
+        super::BigString::<Basic>(SumTree::from_iter([Chunk::new("a"), Chunk::new("😀é")], ()));
     let combined = BigString::from_text("a😀é");
     assert_eq!(split, combined);
     assert_ne!(split, BigString::from_text("a😀x"));

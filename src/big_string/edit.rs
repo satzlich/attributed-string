@@ -4,20 +4,21 @@ use std::{cmp::Ordering, ops::Range};
 use sum_tree::{Bias, SeekTarget, SumTree};
 
 use super::{
-    BigString, ByteOffset, CHUNK_BYTES, Chunk, MIN_CHUNK_BYTES, TextError, TextOffset, TextSummary,
+    AvailablePolicy, BigString, ByteOffset, CHUNK_BYTES, Chunk, MIN_CHUNK_BYTES, MetricPolicy,
+    TextError, TextOffset, TextSummary,
 };
 
 /// A byte offset used to seek within a text summary.
 #[derive(Clone, Copy)]
-struct BytePosition(usize);
+pub(super) struct BytePosition(pub(super) usize);
 
-impl<'a> SeekTarget<'a, TextSummary, TextSummary> for BytePosition {
-    fn cmp(&self, location: &TextSummary, _: ()) -> Ordering {
+impl<'a, P: MetricPolicy> SeekTarget<'a, TextSummary<P>, TextSummary<P>> for BytePosition {
+    fn cmp(&self, location: &TextSummary<P>, _: ()) -> Ordering {
         self.0.cmp(&location.bytes)
     }
 }
 
-impl BigString {
+impl<P: AvailablePolicy> BigString<P> {
     /// Returns a persistent slice of a half-open typed range.
     /// Both endpoints must be in bounds and on Unicode scalar boundaries.
     pub(crate) fn substring<O: TextOffset>(&self, range: Range<O>) -> Result<Self, TextError> {
@@ -76,7 +77,7 @@ impl BigString {
             return self.clone();
         }
 
-        let mut cursor = self.0.cursor::<TextSummary>(());
+        let mut cursor = self.0.cursor::<TextSummary<P>>(());
         cursor.seek(&BytePosition(range.start), Bias::Right);
         let mut result = SumTree::new(());
         let chunk = cursor.item().expect("nonempty slice must start in a chunk");
@@ -126,7 +127,7 @@ impl BigString {
         let second = (split < seam.len()).then(|| Chunk::new(&seam[split..]));
         let right_len = right.text.len();
         self.0.update_last(|last| *last = first, ());
-        let mut cursor = other.0.cursor::<TextSummary>(());
+        let mut cursor = other.0.cursor::<TextSummary<P>>(());
         cursor.seek(&BytePosition(right_len), Bias::Right);
         if let Some(second) = second {
             self.0.push(second, ());

@@ -1,9 +1,11 @@
 //! Flat-string reference helpers and boundary tests for future text storage.
 
 use crate::big_string::{
-    BigString, TextError,
+    BigString as GenericBigString, TextError,
     coordinates::{ByteOffset, Utf8Offset, Utf16Offset, Utf32Offset},
 };
+
+type BigString = GenericBigString;
 
 /// Describes why an offset cannot be mapped to a scalar boundary.
 #[derive(Debug, PartialEq, Eq)]

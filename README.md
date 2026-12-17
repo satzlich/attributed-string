@@ -21,6 +21,10 @@ set is checked with Rust 1.90. Unicode segmentation is not selected yet.
 Its 128-byte inline chunks and Unicode bitmaps follow the reference's storage
 design; the implementation is independent.
 
+The private text tree can independently track U+000A and U+0009 counts
+through static policies. Grapheme tracking and the public API are not yet
+implemented.
+
 The current `gpui_sum_tree` cursor and iterator have a fixed 16-level stack.
 Extremely deep trees created by repeated self-concatenation can exceed it and
 panic during traversal; a logical length of 2^63 bytes reproduced this, but

@@ -4,7 +4,7 @@
 use std::{cmp::Ordering, ops::Range};
 use sum_tree::{Bias, SeekTarget};
 
-use super::{BigString, TextError, TextSummary};
+use super::{AvailablePolicy, BigString, MetricPolicy, TextError, TextSummary};
 
 /// The measurement used to locate an offset in tree summaries.
 #[derive(Clone, Copy)]
@@ -19,7 +19,7 @@ pub(crate) enum OffsetUnit {
 
 impl OffsetUnit {
     /// Returns the length measured in this unit.
-    fn measure(self, summary: TextSummary) -> usize {
+    fn measure<P: MetricPolicy>(self, summary: TextSummary<P>) -> usize {
         match self {
             Self::Bytes => summary.bytes,
             Self::Utf16 => summary.utf16,
@@ -76,13 +76,15 @@ offset_type!(
 /// A seek target measured in the requested coordinate system.
 struct OffsetPosition<O>(O);
 
-impl<'a, O: TextOffset> SeekTarget<'a, TextSummary, TextSummary> for OffsetPosition<O> {
-    fn cmp(&self, location: &TextSummary, _: ()) -> Ordering {
+impl<'a, O: TextOffset, P: MetricPolicy> SeekTarget<'a, TextSummary<P>, TextSummary<P>>
+    for OffsetPosition<O>
+{
+    fn cmp(&self, location: &TextSummary<P>, _: ()) -> Ordering {
         self.0.value().cmp(&O::UNIT.measure(*location))
     }
 }
 
-impl BigString {
+impl<P: AvailablePolicy> BigString<P> {
     /// Converts an offset exactly, rejecting out-of-bounds and interior-scalar positions.
     pub(crate) fn convert_offset<S: TextOffset, D: TextOffset>(
         &self,
@@ -98,7 +100,7 @@ impl BigString {
             return Ok(D::new(D::UNIT.measure(total)));
         }
 
-        let mut cursor = self.0.cursor::<TextSummary>(());
+        let mut cursor = self.0.cursor::<TextSummary<P>>(());
         cursor.seek(&OffsetPosition(offset), Bias::Right);
         let chunk = cursor.item().expect("in-bounds offset must have a chunk");
         let start = *cursor.start();
@@ -117,12 +119,12 @@ impl BigString {
         } else {
             u128::MAX >> (128 - byte)
         };
-        let prefix = TextSummary {
-            bytes: start.bytes + byte,
-            utf16: start.utf16 + (chunk.utf16_units & mask).count_ones() as usize,
-            scalars: start.scalars + (chunk.scalar_starts & mask).count_ones() as usize,
+        let value = match D::UNIT {
+            OffsetUnit::Bytes => start.bytes + byte,
+            OffsetUnit::Utf16 => start.utf16 + (chunk.utf16_units & mask).count_ones() as usize,
+            OffsetUnit::Utf32 => start.scalars + (chunk.scalar_starts & mask).count_ones() as usize,
         };
-        Ok(D::new(D::UNIT.measure(prefix)))
+        Ok(D::new(value))
     }
 
     /// Converts both endpoints of an ordered half-open range exactly.
