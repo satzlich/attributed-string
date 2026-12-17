@@ -20,3 +20,8 @@ published manifest does not declare an MSRV; this crate's locked dependency
 set is checked with Rust 1.90. Unicode segmentation is not selected yet.
 Its 128-byte inline chunks and Unicode bitmaps follow the reference's storage
 design; the implementation is independent.
+
+The current `gpui_sum_tree` cursor and iterator have a fixed 16-level stack.
+Extremely deep trees created by repeated self-concatenation can exceed it and
+panic during traversal; a logical length of 2^63 bytes reproduced this, but
+is not necessarily the smallest affected size.

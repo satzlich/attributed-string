@@ -3,7 +3,25 @@
 use arrayvec::ArrayString;
 use sum_tree::{ContextLessSummary, Item, SumTree};
 
+mod edit;
+
+/// Maximum UTF-8 byte length of a chunk.
 const CHUNK_BYTES: usize = 128;
+/// Seam chunks below this size are candidates for compaction.
+const MIN_CHUNK_BYTES: usize = CHUNK_BYTES / 2;
+
+/// A byte-range or resulting-length error from a text operation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TextError {
+    /// The range start follows its end.
+    InvalidRange,
+    /// An offset lies beyond the text.
+    OutOfBounds,
+    /// An offset lies within a UTF-8 scalar.
+    NotScalarBoundary,
+    /// The resulting byte length cannot fit in a `usize`.
+    LengthOverflow,
+}
 
 /// Additive UTF-8 byte, UTF-16 code-unit, and scalar counts for a subtree.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -121,50 +139,4 @@ impl PartialEq for BigString {
 impl Eq for BigString {}
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Identical text compares equal even when stored in different chunks.
-    #[test]
-    fn equality_ignores_chunk_boundaries() {
-        let split = BigString(SumTree::from_iter([Chunk::new("a"), Chunk::new("😀é")], ()));
-        let combined = BigString::from_text("a😀é");
-        assert_eq!(split, combined);
-        assert_ne!(split, BigString::from_text("a😀x"));
-        assert_ne!(split, BigString::from_text("a😀"));
-    }
-
-    /// Bitmaps distinguish scalar starts from extra UTF-16 code units.
-    #[test]
-    fn chunk_bitmaps_index_unicode_scalars() {
-        let chunk = Chunk::new("a😀é");
-        assert_eq!(chunk.scalar_starts, (1 << 0) | (1 << 1) | (1 << 5));
-        assert_eq!(chunk.utf16_units, (1 << 0) | (1 << 1) | (1 << 2) | (1 << 5));
-
-        let end = Chunk::new(&format!("{}😀", "a".repeat(124)));
-        assert_eq!(end.summary(()).utf16, 126);
-        assert_ne!(end.utf16_units & (1u128 << 125), 0);
-    }
-
-    /// Bitmap prefix counts agree with flat text at every scalar boundary.
-    #[test]
-    fn bitmap_prefixes_match_text() {
-        let text = format!("{}😀é日", "a".repeat(119));
-        let chunk = Chunk::new(&text);
-        for byte in (0..=text.len()).filter(|&offset| text.is_char_boundary(offset)) {
-            let prefix_mask = if byte == 128 {
-                u128::MAX
-            } else {
-                (1u128 << byte) - 1
-            };
-            assert_eq!(
-                (chunk.scalar_starts & prefix_mask).count_ones() as usize,
-                text[..byte].chars().count()
-            );
-            assert_eq!(
-                (chunk.utf16_units & prefix_mask).count_ones() as usize,
-                text[..byte].encode_utf16().count()
-            );
-        }
-    }
-}
+mod tests;
