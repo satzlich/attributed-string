@@ -3,14 +3,17 @@
 use arrayvec::ArrayString;
 use sum_tree::{ContextLessSummary, Item, SumTree};
 
+pub(crate) mod coordinates;
 mod edit;
+
+use coordinates::{ByteOffset, TextOffset};
 
 /// Maximum UTF-8 byte length of a chunk.
 const CHUNK_BYTES: usize = 128;
 /// Seam chunks below this size are candidates for compaction.
 const MIN_CHUNK_BYTES: usize = CHUNK_BYTES / 2;
 
-/// A byte-range or resulting-length error from a text operation.
+/// A coordinate, range, or resulting-length error from a text operation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TextError {
     /// The range start follows its end.

@@ -3,7 +3,9 @@
 use std::{cmp::Ordering, ops::Range};
 use sum_tree::{Bias, SeekTarget, SumTree};
 
-use super::{BigString, CHUNK_BYTES, Chunk, MIN_CHUNK_BYTES, TextError, TextSummary};
+use super::{
+    BigString, ByteOffset, CHUNK_BYTES, Chunk, MIN_CHUNK_BYTES, TextError, TextOffset, TextSummary,
+};
 
 /// A byte offset used to seek within a text summary.
 #[derive(Clone, Copy)]
@@ -16,21 +18,22 @@ impl<'a> SeekTarget<'a, TextSummary, TextSummary> for BytePosition {
 }
 
 impl BigString {
-    /// Returns a persistent slice of a half-open byte range.
+    /// Returns a persistent slice of a half-open typed range.
     /// Both endpoints must be in bounds and on Unicode scalar boundaries.
-    pub(crate) fn substring(&self, range: Range<usize>) -> Result<Self, TextError> {
-        self.validate_range(&range)?;
-        Ok(self.slice_validated(range))
+    pub(crate) fn substring<O: TextOffset>(&self, range: Range<O>) -> Result<Self, TextError> {
+        let range = self.convert_range::<O, ByteOffset>(range)?;
+        Ok(self.slice_validated(range.start.0..range.end.0))
     }
 
-    /// Returns a new string with the half-open byte range replaced.
+    /// Returns a new string with the half-open typed range replaced.
     /// Rejects invalid or non-scalar-aligned ranges and resulting length overflow.
-    pub(crate) fn replace(
+    pub(crate) fn replace<O: TextOffset>(
         &self,
-        range: Range<usize>,
+        range: Range<O>,
         replacement: &Self,
     ) -> Result<Self, TextError> {
-        self.validate_range(&range)?;
+        let range = self.convert_range::<O, ByteOffset>(range)?;
+        let range = range.start.0..range.end.0;
         result_length(
             self.summary().bytes,
             range.end - range.start,
@@ -43,15 +46,15 @@ impl BigString {
         Ok(result)
     }
 
-    /// Returns a new string with text inserted at a scalar-aligned byte offset.
+    /// Returns a new string with text inserted at a scalar-aligned typed offset.
     /// Rejects invalid offsets and resulting length overflow.
-    pub(crate) fn insert(&self, offset: usize, text: &Self) -> Result<Self, TextError> {
+    pub(crate) fn insert<O: TextOffset>(&self, offset: O, text: &Self) -> Result<Self, TextError> {
         self.replace(offset..offset, text)
     }
 
-    /// Returns a new string with a half-open byte range deleted.
+    /// Returns a new string with a half-open typed range deleted.
     /// Both endpoints must be in bounds and on Unicode scalar boundaries.
-    pub(crate) fn delete(&self, range: Range<usize>) -> Result<Self, TextError> {
+    pub(crate) fn delete<O: TextOffset>(&self, range: Range<O>) -> Result<Self, TextError> {
         self.replace(range, &Self::default())
     }
 
@@ -62,28 +65,6 @@ impl BigString {
         let mut result = self.clone();
         result.append_compacted(other.clone());
         Ok(result)
-    }
-
-    /// Checks that a half-open byte range is ordered, in bounds, and scalar-aligned.
-    fn validate_range(&self, range: &Range<usize>) -> Result<(), TextError> {
-        if range.start > range.end {
-            return Err(TextError::InvalidRange);
-        }
-        if range.end > self.summary().bytes {
-            return Err(TextError::OutOfBounds);
-        }
-        for offset in [range.start, range.end] {
-            if offset == self.summary().bytes {
-                continue;
-            }
-            let mut cursor = self.0.cursor::<TextSummary>(());
-            cursor.seek(&BytePosition(offset), Bias::Right);
-            let chunk = cursor.item().expect("in-bounds offset must have a chunk");
-            if !chunk.text.is_char_boundary(offset - cursor.start().bytes) {
-                return Err(TextError::NotScalarBoundary);
-            }
-        }
-        Ok(())
     }
 
     /// Slices a previously validated byte range, sharing complete interior subtrees.

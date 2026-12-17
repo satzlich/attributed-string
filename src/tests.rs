@@ -1,6 +1,9 @@
 //! Flat-string reference helpers and boundary tests for future text storage.
 
-use crate::big_string::BigString;
+use crate::big_string::{
+    BigString, TextError,
+    coordinates::{ByteOffset, Utf8Offset, Utf16Offset, Utf32Offset},
+};
 
 /// Describes why an offset cannot be mapped to a scalar boundary.
 #[derive(Debug, PartialEq, Eq)]
@@ -168,4 +171,145 @@ fn chunked_text_matches_flat_oracle() {
         assert_eq!(summary.scalars, expected.scalars);
         assert_eq!(tree.clone(), tree);
     }
+}
+
+/// Checks every coordinate pair and invalid encoded position against flat text.
+#[test]
+fn typed_conversions_match_flat_boundaries() {
+    let mut samples = corpus();
+    for padding in 125..=128 {
+        samples.push(format!("{}😀é日😀end", "a".repeat(padding)));
+    }
+    let mut cases: Vec<_> = samples
+        .into_iter()
+        .map(|text| {
+            let tree = BigString::from_text(&text);
+            (text, tree)
+        })
+        .collect();
+    let edited = BigString::from_text(&format!("{}é日😀end", "a".repeat(127)))
+        .insert(Utf16Offset(127), &BigString::from_text("😀"))
+        .unwrap();
+    cases.push((format!("{}😀é日😀end", "a".repeat(127)), edited));
+
+    for (text, tree) in cases {
+        let mut utf16 = 0;
+        let mut scalars = 0;
+
+        macro_rules! check_destinations {
+            ($source:expr, $byte:expr, $utf16:expr, $scalars:expr) => {{
+                assert_eq!(tree.convert_offset($source), Ok(ByteOffset($byte)));
+                assert_eq!(tree.convert_offset($source), Ok(Utf8Offset($byte)));
+                assert_eq!(tree.convert_offset($source), Ok(Utf16Offset($utf16)));
+                assert_eq!(tree.convert_offset($source), Ok(Utf32Offset($scalars)));
+            }};
+        }
+        macro_rules! check_error {
+            ($source:expr, $error:expr) => {{
+                assert_eq!(tree.convert_offset::<_, ByteOffset>($source), Err($error));
+                assert_eq!(tree.convert_offset::<_, Utf8Offset>($source), Err($error));
+                assert_eq!(tree.convert_offset::<_, Utf16Offset>($source), Err($error));
+                assert_eq!(tree.convert_offset::<_, Utf32Offset>($source), Err($error));
+            }};
+        }
+
+        for (byte, ch) in text.char_indices() {
+            check_destinations!(ByteOffset(byte), byte, utf16, scalars);
+            check_destinations!(Utf8Offset(byte), byte, utf16, scalars);
+            check_destinations!(Utf16Offset(utf16), byte, utf16, scalars);
+            check_destinations!(Utf32Offset(scalars), byte, utf16, scalars);
+            for interior in byte + 1..byte + ch.len_utf8() {
+                check_error!(ByteOffset(interior), TextError::NotScalarBoundary);
+                check_error!(Utf8Offset(interior), TextError::NotScalarBoundary);
+            }
+            if ch.len_utf16() == 2 {
+                check_error!(Utf16Offset(utf16 + 1), TextError::NotScalarBoundary);
+            }
+            utf16 += ch.len_utf16();
+            scalars += 1;
+        }
+        let byte = text.len();
+        check_destinations!(ByteOffset(byte), byte, utf16, scalars);
+        check_destinations!(Utf8Offset(byte), byte, utf16, scalars);
+        check_destinations!(Utf16Offset(utf16), byte, utf16, scalars);
+        check_destinations!(Utf32Offset(scalars), byte, utf16, scalars);
+        check_error!(ByteOffset(byte + 1), TextError::OutOfBounds);
+        check_error!(Utf8Offset(byte + 1), TextError::OutOfBounds);
+        check_error!(Utf16Offset(utf16 + 1), TextError::OutOfBounds);
+        check_error!(Utf32Offset(scalars + 1), TextError::OutOfBounds);
+    }
+}
+
+/// Checks typed ranges and edits, including empty and invalid endpoints.
+#[test]
+fn typed_ranges_and_edits_validate_before_slicing() {
+    let text = BigString::from_text("a😀é");
+    let replacement = BigString::from_text("x");
+
+    assert_eq!(text.convert_offset(Utf32Offset(3)), Ok(ByteOffset(7)));
+    assert_eq!(text.convert_offset(Utf32Offset(3)), Ok(Utf8Offset(7)));
+    assert_eq!(text.convert_offset(Utf32Offset(3)), Ok(Utf16Offset(4)));
+    assert_eq!(text.convert_offset(Utf32Offset(3)), Ok(Utf32Offset(3)));
+    macro_rules! check_range {
+        ($range:expr) => {{
+            assert_eq!(text.convert_range($range), Ok(ByteOffset(1)..ByteOffset(5)));
+            assert_eq!(text.convert_range($range), Ok(Utf8Offset(1)..Utf8Offset(5)));
+            assert_eq!(
+                text.convert_range($range),
+                Ok(Utf16Offset(1)..Utf16Offset(3))
+            );
+            assert_eq!(
+                text.convert_range($range),
+                Ok(Utf32Offset(1)..Utf32Offset(2))
+            );
+        }};
+    }
+    check_range!(ByteOffset(1)..ByteOffset(5));
+    check_range!(Utf8Offset(1)..Utf8Offset(5));
+    check_range!(Utf16Offset(1)..Utf16Offset(3));
+    check_range!(Utf32Offset(1)..Utf32Offset(2));
+    assert_eq!(
+        text.convert_range::<_, Utf32Offset>(Utf8Offset(7)..Utf8Offset(7)),
+        Ok(Utf32Offset(3)..Utf32Offset(3))
+    );
+    assert_eq!(
+        text.convert_range::<_, ByteOffset>(Utf32Offset(3)..Utf32Offset(1)),
+        Err(TextError::InvalidRange)
+    );
+    assert_eq!(
+        text.convert_range::<_, ByteOffset>(Utf16Offset(0)..Utf16Offset(2)),
+        Err(TextError::NotScalarBoundary)
+    );
+    assert_eq!(
+        text.convert_range::<_, ByteOffset>(Utf16Offset(2)..Utf16Offset(4)),
+        Err(TextError::NotScalarBoundary)
+    );
+    assert_eq!(
+        text.convert_range::<_, ByteOffset>(Utf32Offset(0)..Utf32Offset(4)),
+        Err(TextError::OutOfBounds)
+    );
+
+    assert_eq!(
+        text.substring(Utf16Offset(1)..Utf16Offset(3))
+            .unwrap()
+            .chunks()
+            .collect::<String>(),
+        "😀"
+    );
+    assert_eq!(
+        text.replace(Utf32Offset(1)..Utf32Offset(2), &replacement)
+            .unwrap()
+            .chunks()
+            .collect::<String>(),
+        "axé"
+    );
+    assert_eq!(
+        text.insert(Utf8Offset(2), &replacement).unwrap_err(),
+        TextError::NotScalarBoundary
+    );
+    assert_eq!(
+        text.delete(Utf16Offset(2)..Utf16Offset(2)).unwrap_err(),
+        TextError::NotScalarBoundary
+    );
+    assert_eq!(text.chunks().collect::<String>(), "a😀é");
 }

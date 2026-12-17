@@ -82,10 +82,18 @@ fn slicing_and_replacement_match_flat_text() {
     positions.dedup();
     for &start in &positions {
         for &end in positions.iter().filter(|&&end| end >= start) {
-            assert_matches(&tree.substring(start..end).unwrap(), &text[start..end]);
+            assert_matches(
+                &tree.substring(ByteOffset(start)..ByteOffset(end)).unwrap(),
+                &text[start..end],
+            );
             let mut expected = text.clone();
             expected.replace_range(start..end, "x😀");
-            assert_matches(&tree.replace(start..end, &replacement).unwrap(), &expected);
+            assert_matches(
+                &tree
+                    .replace(ByteOffset(start)..ByteOffset(end), &replacement)
+                    .unwrap(),
+                &expected,
+            );
         }
     }
     assert_matches(&tree, &text);
@@ -97,10 +105,16 @@ fn rejects_invalid_ranges() {
     let tree = BigString::from_text("a😀é");
     let replacement = BigString::from_text("x");
     for (range, error) in [
-        (Range { start: 2, end: 1 }, TextError::InvalidRange),
-        (0..8, TextError::OutOfBounds),
-        (2..2, TextError::NotScalarBoundary),
-        (0..3, TextError::NotScalarBoundary),
+        (
+            Range {
+                start: ByteOffset(2),
+                end: ByteOffset(1),
+            },
+            TextError::InvalidRange,
+        ),
+        (ByteOffset(0)..ByteOffset(8), TextError::OutOfBounds),
+        (ByteOffset(2)..ByteOffset(2), TextError::NotScalarBoundary),
+        (ByteOffset(0)..ByteOffset(3), TextError::NotScalarBoundary),
     ] {
         assert_eq!(tree.substring(range.clone()).unwrap_err(), error);
         assert_eq!(tree.replace(range, &replacement).unwrap_err(), error);
@@ -131,7 +145,10 @@ fn repeated_edits_preserve_text_and_snapshots() {
         let (start, end) = (boundaries[a.min(b)], boundaries[a.max(b)]);
         let insert = ["", "x", "é", "😀", "a😀bc"][iteration % 5];
         tree = tree
-            .replace(start..end, &BigString::from_text(insert))
+            .replace(
+                ByteOffset(start)..ByteOffset(end),
+                &BigString::from_text(insert),
+            )
             .unwrap();
         expected.replace_range(start..end, insert);
         assert_matches(&tree, &expected);
@@ -152,11 +169,11 @@ fn repeated_local_edits_keep_chunks_compact() {
     let mut tree = BigString::from_text(&expected);
     let inserted = BigString::from_text("x");
     for _ in 0..300 {
-        tree = tree.insert(65, &inserted).unwrap();
+        tree = tree.insert(ByteOffset(65), &inserted).unwrap();
         expected.insert(65, 'x');
     }
     for _ in 0..150 {
-        tree = tree.delete(65..66).unwrap();
+        tree = tree.delete(ByteOffset(65)..ByteOffset(66)).unwrap();
         expected.remove(65);
     }
     assert_matches(&tree, &expected);
@@ -173,14 +190,19 @@ fn repeated_local_edits_keep_chunks_compact() {
 fn editing_conveniences_handle_empty_and_self_derived_inputs() {
     let text = BigString::from_text("a😀b");
     let empty = BigString::default();
-    assert_matches(&text.insert(1, &text).unwrap(), "aa😀b😀b");
-    assert_matches(&text.delete(1..5).unwrap(), "ab");
+    assert_matches(&text.insert(ByteOffset(1), &text).unwrap(), "aa😀b😀b");
+    assert_matches(&text.delete(ByteOffset(1)..ByteOffset(5)).unwrap(), "ab");
     assert_matches(&text.concat(&text).unwrap(), "a😀ba😀b");
     assert_matches(&empty.concat(&text).unwrap(), "a😀b");
     assert_matches(&text.concat(&empty).unwrap(), "a😀b");
-    assert_matches(&text.delete(0..text.summary().bytes).unwrap(), "");
+    assert_matches(
+        &text
+            .delete(ByteOffset(0)..ByteOffset(text.summary().bytes))
+            .unwrap(),
+        "",
+    );
     assert_eq!(
-        text.insert(2, &empty).unwrap_err(),
+        text.insert(ByteOffset(2), &empty).unwrap_err(),
         TextError::NotScalarBoundary
     );
 }
@@ -212,7 +234,9 @@ fn concatenation_repairs_underfilled_seams() {
 #[test]
 fn substring_shares_interior_storage() {
     let text = BigString::from_text(&"a".repeat(CHUNK_BYTES * 240));
-    let slice = text.substring(CHUNK_BYTES * 20..CHUNK_BYTES * 220).unwrap();
+    let slice = text
+        .substring(ByteOffset(CHUNK_BYTES * 20)..ByteOffset(CHUNK_BYTES * 220))
+        .unwrap();
     let source = text.chunks().nth(100).unwrap().as_ptr();
     let shared = slice.chunks().nth(80).unwrap().as_ptr();
     assert_eq!(source, shared);
