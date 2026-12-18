@@ -7,8 +7,9 @@ use sum_tree::{Bias, SeekTarget};
 use super::{BigString, Counter, TextSummary};
 
 /// The measurement used to locate an offset in tree summaries.
+#[doc(hidden)]
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum OffsetUnit {
+pub enum OffsetUnit {
     /// UTF-8 bytes.
     Bytes,
     /// UTF-16 code units.
@@ -29,7 +30,7 @@ impl OffsetUnit {
 }
 
 /// A typed offset in one of the supported text coordinate systems.
-pub(crate) trait TextOffset: Copy + Ord {
+pub trait TextOffset: sealed::Sealed + Copy + Ord {
     /// The coordinate system of this offset.
     const UNIT: OffsetUnit;
 
@@ -40,11 +41,17 @@ pub(crate) trait TextOffset: Copy + Ord {
     fn value(self) -> usize;
 }
 
+mod sealed {
+    pub trait Sealed {}
+}
+
 macro_rules! offset_type {
     ($name:ident, $unit:ident, $doc:literal) => {
         #[doc = $doc]
         #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
-        pub(crate) struct $name(pub(crate) usize);
+        pub struct $name(pub usize);
+
+        impl sealed::Sealed for $name {}
 
         impl TextOffset for $name {
             const UNIT: OffsetUnit = OffsetUnit::$unit;
@@ -87,11 +94,12 @@ impl<'a, O: TextOffset, N: Counter, T: Counter> SeekTarget<'a, TextSummary<N, T>
 impl<N: Counter, T: Counter> BigString<N, T> {
     /// Converts an in-bounds offset, flooring positions inside a decoded character.
     /// Conversion within the same unit preserves the original offset.
-    pub(crate) fn convert_offset<S: TextOffset, D: TextOffset>(&self, offset: S) -> D {
+    /// Panics if the offset exceeds the length in its source unit.
+    pub fn convert_offset<S: TextOffset, D: TextOffset>(&self, offset: S) -> D {
         let total = self.summary();
         let position = offset.value();
         let length = S::UNIT.measure(total);
-        debug_assert!(position <= length, "offset out of bounds");
+        assert!(position <= length, "offset out of bounds");
         if S::UNIT == D::UNIT {
             return D::new(position);
         }
@@ -126,8 +134,9 @@ impl<N: Counter, T: Counter> BigString<N, T> {
     }
 
     /// Converts both endpoints of an ordered, in-bounds half-open range.
-    pub(crate) fn convert_range<S: TextOffset, D: TextOffset>(&self, range: Range<S>) -> Range<D> {
-        debug_assert!(range.start <= range.end, "range start exceeds end");
+    /// Panics if the endpoints are reversed or out of bounds.
+    pub fn convert_range<S: TextOffset, D: TextOffset>(&self, range: Range<S>) -> Range<D> {
+        assert!(range.start <= range.end, "range start exceeds end");
         self.convert_offset(range.start)..self.convert_offset(range.end)
     }
 }

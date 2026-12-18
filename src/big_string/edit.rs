@@ -23,14 +23,16 @@ impl<'a, N: Counter, T: Counter> SeekTarget<'a, TextSummary<N, T>, TextSummary<N
 impl<N: Counter, T: Counter> BigString<N, T> {
     /// Returns a persistent slice of a half-open typed range.
     /// Endpoints must be ordered and in bounds; byte ranges may split characters.
-    pub(crate) fn substring<O: TextOffset>(&self, range: Range<O>) -> Self {
+    /// Panics if the range is reversed or out of bounds.
+    pub fn substring<O: TextOffset>(&self, range: Range<O>) -> Self {
         let range = self.convert_range::<O, ByteOffset>(range);
         self.slice_validated(range.start.0..range.end.0)
     }
 
     /// Returns a new string with the half-open typed range replaced.
     /// Endpoints must be ordered and in bounds.
-    pub(crate) fn replace<O: TextOffset>(&self, range: Range<O>, replacement: &Self) -> Self {
+    /// Panics if the range is invalid or the result's byte length overflows.
+    pub fn replace<O: TextOffset>(&self, range: Range<O>, replacement: &Self) -> Self {
         let range = self.convert_range::<O, ByteOffset>(range);
         let range = range.start.0..range.end.0;
         result_length(
@@ -46,19 +48,21 @@ impl<N: Counter, T: Counter> BigString<N, T> {
     }
 
     /// Returns a new string with text inserted at an in-bounds typed offset.
-    pub(crate) fn insert<O: TextOffset>(&self, offset: O, text: &Self) -> Self {
+    /// Panics if the offset is out of bounds or the result's byte length overflows.
+    pub fn insert<O: TextOffset>(&self, offset: O, text: &Self) -> Self {
         self.replace(offset..offset, text)
     }
 
     /// Returns a new string with a half-open typed range deleted.
     /// Endpoints must be ordered and in bounds.
-    pub(crate) fn delete<O: TextOffset>(&self, range: Range<O>) -> Self {
+    /// Panics if the range is reversed or out of bounds.
+    pub fn delete<O: TextOffset>(&self, range: Range<O>) -> Self {
         self.replace(range, &Self::default())
     }
 
     /// Concatenates two strings without flattening either tree.
     /// Panics if the resulting byte length does not fit in `usize`.
-    pub(crate) fn concat(&self, other: &Self) -> Self {
+    pub fn concat(&self, other: &Self) -> Self {
         result_length(self.summary().bytes, 0, other.summary().bytes);
         let mut result = self.clone();
         result.append_compacted(other.clone());

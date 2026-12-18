@@ -7,14 +7,22 @@ use super::{BigString, ByteOffset, Chunk, TextOffset, TextSummary, edit::BytePos
 
 /// Disables an optional metric.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Off;
+pub struct Off;
 
 /// Enables an optional metric.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct On;
+pub struct On;
+
+mod sealed {
+    pub trait Sealed {}
+}
+
+impl sealed::Sealed for Off {}
+impl sealed::Sealed for On {}
 
 /// Defines storage and accumulation for an enabled or disabled count.
-pub(crate) trait Counter: Copy + Debug + Default + Eq {
+#[doc(hidden)]
+pub trait Counter: sealed::Sealed + Copy + Debug + Default + Eq {
     /// The count's storage, or a zero-sized value when disabled.
     type Storage: Copy + Debug + Default + Eq;
     /// The chunk bitmap, or a zero-sized value when disabled.
@@ -89,12 +97,12 @@ impl<N: Counter, T: Counter> BigString<N, T> {
 
 impl<T: Counter> BigString<On, T> {
     /// Returns the number of U+000A characters.
-    pub(crate) fn newline_count(&self) -> usize {
+    pub fn newline_count(&self) -> usize {
         self.summary().newlines
     }
 
     /// Counts U+000A characters within a validated half-open range.
-    pub(crate) fn newline_count_in<O: TextOffset>(&self, range: Range<O>) -> usize {
+    pub fn newline_count_in<O: TextOffset>(&self, range: Range<O>) -> usize {
         let range = self.convert_range::<O, ByteOffset>(range);
         let count = |summary: TextSummary<On, T>| summary.newlines;
         let bitmap = |chunk: &Chunk<On, T>| chunk.newline_bitmap;
@@ -105,12 +113,12 @@ impl<T: Counter> BigString<On, T> {
 
 impl<N: Counter> BigString<N, On> {
     /// Returns the number of U+0009 characters.
-    pub(crate) fn tab_count(&self) -> usize {
+    pub fn tab_count(&self) -> usize {
         self.summary().tabs
     }
 
     /// Counts U+0009 characters within a validated half-open range.
-    pub(crate) fn tab_count_in<O: TextOffset>(&self, range: Range<O>) -> usize {
+    pub fn tab_count_in<O: TextOffset>(&self, range: Range<O>) -> usize {
         let range = self.convert_range::<O, ByteOffset>(range);
         let count = |summary: TextSummary<N, On>| summary.tabs;
         let bitmap = |chunk: &Chunk<N, On>| chunk.tab_bitmap;

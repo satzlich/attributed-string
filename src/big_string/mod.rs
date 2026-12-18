@@ -1,4 +1,4 @@
-//! Private persistent byte storage with lossy UTF-8 aggregate lengths.
+//! Persistent byte storage with lossy UTF-8 aggregate lengths.
 
 use arrayvec::ArrayVec;
 use std::marker::PhantomData;
@@ -133,8 +133,13 @@ impl<N: Counter, T: Counter> Item for Chunk<N, T> {
 }
 
 /// A persistent byte sequence with lossy UTF-8 metrics, backed by a sum tree.
+///
+/// Byte edits may split UTF-8 sequences. Unicode measurements use the same
+/// replacement semantics as [`String::from_utf8_lossy`]; edits return new
+/// values and leave the original snapshot unchanged. `N` and `T` independently
+/// enable newline and tab counts using [`On`](metrics::On) or [`Off`](metrics::Off).
 #[derive(Clone, Debug)]
-pub(crate) struct BigString<N: Counter = Off, T: Counter = Off>(SumTree<Chunk<N, T>>);
+pub struct BigString<N: Counter = Off, T: Counter = Off>(SumTree<Chunk<N, T>>);
 
 impl<N: Counter, T: Counter> Default for BigString<N, T> {
     fn default() -> Self {
@@ -144,12 +149,12 @@ impl<N: Counter, T: Counter> Default for BigString<N, T> {
 
 impl<N: Counter, T: Counter> BigString<N, T> {
     /// Builds scalar-aligned chunks and their aggregate lengths.
-    pub(crate) fn from_text(text: &str) -> Self {
+    pub fn from_text(text: &str) -> Self {
         Self::from_bytes(text.as_bytes())
     }
 
     /// Builds chunks without splitting a lossy UTF-8 decoding unit.
-    pub(crate) fn from_bytes(mut bytes: &[u8]) -> Self {
+    pub fn from_bytes(mut bytes: &[u8]) -> Self {
         let chunks = std::iter::from_fn(|| {
             if bytes.is_empty() {
                 return None;
@@ -174,14 +179,28 @@ impl<N: Counter, T: Counter> BigString<N, T> {
     }
 
     /// Iterates over raw byte chunks without flattening the tree.
-    pub(crate) fn chunks(&self) -> impl Iterator<Item = &[u8]> {
+    pub fn chunks(&self) -> impl Iterator<Item = &[u8]> {
         self.0.iter().map(|chunk| chunk.text.as_slice())
     }
 
-    /// Returns the lossy text in this snapshot.
-    fn to_string(&self) -> String {
-        let bytes: Vec<_> = self.chunks().flatten().copied().collect();
-        String::from_utf8_lossy(&bytes).into_owned()
+    /// Returns the number of stored bytes.
+    pub fn len_bytes(&self) -> usize {
+        self.summary().bytes
+    }
+
+    /// Returns the length in UTF-16 code units after lossy decoding.
+    pub fn len_utf16(&self) -> usize {
+        self.summary().utf16
+    }
+
+    /// Returns the number of decoded Unicode scalar values, including replacements.
+    pub fn len_chars(&self) -> usize {
+        self.summary().scalars
+    }
+
+    /// Returns whether the sequence contains no bytes.
+    pub fn is_empty(&self) -> bool {
+        self.len_bytes() == 0
     }
 
     /// Returns a lossy chunk containing a byte position and that chunk's absolute start.
@@ -210,7 +229,10 @@ impl<N: Counter, T: Counter> BigString<N, T> {
     }
 
     /// Returns whether a byte position is an extended-grapheme boundary.
-    pub(crate) fn is_grapheme_boundary(&self, position: usize) -> bool {
+    ///
+    /// The text must be valid UTF-8, and the position must be an in-bounds
+    /// character boundary. These requirements are not fully checked.
+    pub fn is_grapheme_boundary(&self, position: usize) -> bool {
         debug_assert!(position <= self.summary().bytes);
         if position == 0 || position == self.summary().bytes {
             return true;
@@ -235,7 +257,10 @@ impl<N: Counter, T: Counter> BigString<N, T> {
     }
 
     /// Returns the next grapheme boundary strictly after a byte position.
-    pub(crate) fn grapheme_boundary_after(&self, position: usize) -> Option<usize> {
+    ///
+    /// The text must be valid UTF-8, and the position must be an in-bounds
+    /// character boundary. These requirements are not fully checked.
+    pub fn grapheme_boundary_after(&self, position: usize) -> Option<usize> {
         debug_assert!(position <= self.summary().bytes);
         if position == self.summary().bytes {
             return None;
@@ -262,7 +287,10 @@ impl<N: Counter, T: Counter> BigString<N, T> {
     }
 
     /// Returns the previous grapheme boundary strictly before a byte position.
-    pub(crate) fn grapheme_boundary_before(&self, position: usize) -> Option<usize> {
+    ///
+    /// The text must be valid UTF-8, and the position must be an in-bounds
+    /// character boundary. These requirements are not fully checked.
+    pub fn grapheme_boundary_before(&self, position: usize) -> Option<usize> {
         debug_assert!(position <= self.summary().bytes);
         if position == 0 {
             return None;

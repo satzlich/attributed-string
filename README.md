@@ -2,6 +2,33 @@
 
 An attributed string library for Rust, currently in development.
 
+## BigString
+
+`BigString` is a persistent byte sequence; edits return a new value and leave
+the original unchanged. Typed offsets select byte, UTF-8, UTF-16, or UTF-32
+coordinates. Newline and tab tracking are independently enabled using `On`:
+
+```rust
+use attributed_string::{BigString, ByteOffset, Off, On};
+
+let text = BigString::<On, Off>::from_text("hello\n");
+let edited = text.insert(ByteOffset(5), &BigString::from_text("!"));
+assert_eq!(edited.newline_count(), 1);
+assert_eq!(text.len_bytes(), 6);
+assert_eq!(edited.chunks().flatten().copied().collect::<Vec<_>>(), b"hello!\n");
+```
+
+Byte edits may split UTF-8 sequences. Unicode lengths and conversions use
+Rust's lossy UTF-8 decoding; joining fragments can restore a valid character.
+Cross-unit conversions floor interior positions to the start of the decoded
+character (including UTF-16 surrogate-pair interiors), while conversions
+within the same unit retain the exact position. Ranges must be ordered and
+in bounds; invalid ranges and length overflow panic.
+
+Grapheme boundary queries require valid UTF-8 and an in-bounds UTF-8 character
+boundary; these preconditions are not fully checked. They use extended
+grapheme clusters from `unicode-segmentation` 1.13.3.
+
 ## Development
 
 The initial baseline uses Rust 1.90.0 (edition 2024). Run:
@@ -20,22 +47,9 @@ behavioral study; its implementation has not been copied. Source rights and
 any required attribution must be resolved before adapting code from it.
 The internal text tree uses `gpui_sum_tree` 0.3.0 (Apache-2.0). Its
 published manifest does not declare an MSRV; this crate's locked dependency
-set is checked with Rust 1.90. Unicode segmentation is not selected yet.
+set is checked with Rust 1.90.
 Its 128-byte inline chunks and Unicode bitmaps follow the reference's storage
 design; the implementation is independent.
-
-The private text tree can independently track U+000A and U+0009 counts and
-per-chunk bitmaps through static markers. Grapheme tracking and the public
-API are not yet implemented.
-
-BigString preserves arbitrary bytes, including incomplete UTF-8 produced by
-byte edits. Unicode lengths and conversions use Rust's lossy UTF-8 decoding;
-joining fragments can restore a valid character. Byte ranges may split
-characters. Cross-unit conversions floor interior positions to the start of
-the decoded character (including UTF-16 surrogate-pair interiors), while
-conversions within the same unit retain the exact position. Callers must
-provide ordered, in-bounds ranges; debug builds assert those preconditions.
-Length overflow always panics.
 
 The current `gpui_sum_tree` cursor and iterator have a fixed 16-level stack.
 Extremely deep trees created by repeated self-concatenation can exceed it and
