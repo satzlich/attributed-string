@@ -3,7 +3,7 @@
 use std::{fmt::Debug, ops::Range};
 use sum_tree::Bias;
 
-use super::{BigString, ByteOffset, Chunk, TextError, TextOffset, TextSummary, edit::BytePosition};
+use super::{BigString, ByteOffset, Chunk, TextOffset, TextSummary, edit::BytePosition};
 
 /// Disables an optional metric.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -21,7 +21,7 @@ pub(crate) trait Counter: Copy + Debug + Default + Eq {
     type Bitmap: Copy + Debug + Default + Eq;
 
     /// Indexes occurrences of the selected byte in a chunk of at most 128 bytes.
-    fn bitmap(text: &str, byte: u8) -> Self::Bitmap;
+    fn bitmap(text: &[u8], byte: u8) -> Self::Bitmap;
     /// Counts occurrences in the bitmap when enabled.
     fn count(bitmap: Self::Bitmap) -> Self::Storage;
     /// Adds two counts when enabled.
@@ -32,7 +32,7 @@ impl Counter for Off {
     type Storage = ();
     type Bitmap = ();
 
-    fn bitmap(_: &str, _: u8) {}
+    fn bitmap(_: &[u8], _: u8) {}
 
     fn count(_: ()) {}
 
@@ -43,8 +43,8 @@ impl Counter for On {
     type Storage = usize;
     type Bitmap = u128;
 
-    fn bitmap(text: &str, byte: u8) -> u128 {
-        text.bytes().enumerate().fold(0, |bits, (index, value)| {
+    fn bitmap(text: &[u8], byte: u8) -> u128 {
+        text.iter().enumerate().fold(0, |bits, (index, &value)| {
             if value == byte {
                 bits | (1u128 << index)
             } else {
@@ -94,15 +94,12 @@ impl<T: Counter> BigString<Off, On, T> {
     }
 
     /// Counts U+000A characters within a validated half-open range.
-    pub(crate) fn newline_count_in<O: TextOffset>(
-        &self,
-        range: Range<O>,
-    ) -> Result<usize, TextError> {
-        let range = self.convert_range::<O, ByteOffset>(range)?;
+    pub(crate) fn newline_count_in<O: TextOffset>(&self, range: Range<O>) -> usize {
+        let range = self.convert_range::<O, ByteOffset>(range);
         let count = |summary: TextSummary<On, T>| summary.newlines;
         let bitmap = |chunk: &Chunk<On, T>| chunk.newline_bitmap;
-        Ok(self.count_prefix(range.end.0, count, bitmap)
-            - self.count_prefix(range.start.0, count, bitmap))
+        self.count_prefix(range.end.0, count, bitmap)
+            - self.count_prefix(range.start.0, count, bitmap)
     }
 }
 
@@ -113,11 +110,11 @@ impl<N: Counter> BigString<Off, N, On> {
     }
 
     /// Counts U+0009 characters within a validated half-open range.
-    pub(crate) fn tab_count_in<O: TextOffset>(&self, range: Range<O>) -> Result<usize, TextError> {
-        let range = self.convert_range::<O, ByteOffset>(range)?;
+    pub(crate) fn tab_count_in<O: TextOffset>(&self, range: Range<O>) -> usize {
+        let range = self.convert_range::<O, ByteOffset>(range);
         let count = |summary: TextSummary<N, On>| summary.tabs;
         let bitmap = |chunk: &Chunk<N, On>| chunk.tab_bitmap;
-        Ok(self.count_prefix(range.end.0, count, bitmap)
-            - self.count_prefix(range.start.0, count, bitmap))
+        self.count_prefix(range.end.0, count, bitmap)
+            - self.count_prefix(range.start.0, count, bitmap)
     }
 }

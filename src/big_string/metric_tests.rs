@@ -3,7 +3,7 @@
 use std::{mem::size_of, ops::Range};
 
 use super::{
-    BigString, Chunk, TextError, TextSummary,
+    BigString, Chunk, TextSummary,
     coordinates::{ByteOffset, TextOffset, Utf16Offset, Utf32Offset},
     metrics::{Counter, Off, On},
 };
@@ -21,7 +21,7 @@ fn assert_counts(tree: &Both, text: &str) {
     for chunk in tree.0.iter() {
         let mut newlines = 0u128;
         let mut tabs = 0u128;
-        for (index, byte) in chunk.text.bytes().enumerate() {
+        for (index, &byte) in chunk.text.iter().enumerate() {
             if byte == b'\n' {
                 newlines |= 1u128 << index;
             } else if byte == b'\t' {
@@ -44,11 +44,11 @@ fn assert_counts(tree: &Both, text: &str) {
         for &end in positions.iter().filter(|&&end| end >= start) {
             assert_eq!(
                 tree.newline_count_in(ByteOffset(start)..ByteOffset(end)),
-                Ok(count(&text[start..end], b'\n'))
+                count(&text[start..end], b'\n')
             );
             assert_eq!(
                 tree.tab_count_in(ByteOffset(start)..ByteOffset(end)),
-                Ok(count(&text[start..end], b'\t'))
+                count(&text[start..end], b'\t')
             );
         }
     }
@@ -67,32 +67,24 @@ fn policies_and_enabled_methods_are_available() {
     let tabs = Tabs::from_text("\r\n\t\t");
     assert_eq!(lines.newline_count(), 2);
     assert_eq!(tabs.tab_count(), 2);
-    assert_eq!(
-        lines.newline_count_in(Utf32Offset(1)..Utf32Offset(4)),
-        Ok(2)
-    );
-    assert_eq!(tabs.tab_count_in(Utf16Offset(0)..Utf16Offset(4)), Ok(2));
+    assert_eq!(lines.newline_count_in(Utf32Offset(1)..Utf32Offset(4)), 2);
+    assert_eq!(tabs.tab_count_in(Utf16Offset(0)..Utf16Offset(4)), 2);
 }
 
 /// Single-metric policies retain their selected count after persistent edits.
 #[test]
 fn single_metric_policies_preserve_counts_after_edits() {
     let lines = Lines::from_text("a\r\n😀");
-    let inserted = lines
-        .insert(Utf32Offset(1), &Lines::from_text("\n\t"))
-        .unwrap();
+    let inserted = lines.insert(Utf32Offset(1), &Lines::from_text("\n\t"));
     assert_eq!(lines.newline_count(), 1);
     assert_eq!(inserted.newline_count(), 2);
-    assert_eq!(
-        inserted.newline_count_in(Utf32Offset(1)..Utf32Offset(5)),
-        Ok(2)
-    );
+    assert_eq!(inserted.newline_count_in(Utf32Offset(1)..Utf32Offset(5)), 2);
 
     let tabs = Tabs::from_text("a\t😀\t");
-    let edited = tabs.delete(Utf16Offset(1)..Utf16Offset(2)).unwrap();
+    let edited = tabs.delete(Utf16Offset(1)..Utf16Offset(2));
     assert_eq!(tabs.tab_count(), 2);
     assert_eq!(edited.tab_count(), 1);
-    assert_eq!(edited.tab_count_in(ByteOffset(1)..ByteOffset(6)), Ok(1));
+    assert_eq!(edited.tab_count_in(ByteOffset(1)..ByteOffset(6)), 1);
 }
 
 /// Disabled metric methods and unfinished grapheme constructors are unavailable.
@@ -169,12 +161,12 @@ fn optional_counts_have_expected_layout() {
 #[test]
 fn chunk_metric_bitmaps_track_byte_positions() {
     let text = format!("\té{}\n", "a".repeat(124));
-    let chunk = Chunk::<On, On>::new(&text);
+    let chunk = Chunk::<On, On>::new(text.as_bytes());
     assert_eq!(text.len(), 128);
     assert_eq!(chunk.tab_bitmap, 1);
     assert_eq!(chunk.newline_bitmap, 1u128 << 127);
-    let lines = Chunk::<On, Off>::new(&text);
-    let tabs = Chunk::<Off, On>::new(&text);
+    let lines = Chunk::<On, Off>::new(text.as_bytes());
+    let tabs = Chunk::<Off, On>::new(text.as_bytes());
     assert_eq!(lines.newline_bitmap, 1u128 << 127);
     assert_eq!(tabs.tab_bitmap, 1);
     let tree = Both::from_text(&format!("{text}\t"));
@@ -193,11 +185,11 @@ fn all_local_scalar_ranges_match_flat_text() {
             let slice = &text[start..end];
             assert_eq!(
                 tree.newline_count_in(ByteOffset(start)..ByteOffset(end)),
-                Ok(slice.bytes().filter(|&byte| byte == b'\n').count())
+                slice.bytes().filter(|&byte| byte == b'\n').count()
             );
             assert_eq!(
                 tree.tab_count_in(ByteOffset(start)..ByteOffset(end)),
-                Ok(slice.bytes().filter(|&byte| byte == b'\t').count())
+                slice.bytes().filter(|&byte| byte == b'\t').count()
             );
         }
     }
@@ -216,18 +208,7 @@ fn counts_and_ranges_match_flat_text() {
     }
 
     let tree = Both::from_text("a😀\n\t");
-    assert_eq!(
-        tree.newline_count_in(Utf16Offset(2)..Utf16Offset(2)),
-        Err(TextError::NotScalarBoundary)
-    );
-    assert_eq!(
-        tree.tab_count_in(ByteOffset(0)..ByteOffset(99)),
-        Err(TextError::OutOfBounds)
-    );
-    assert_eq!(
-        tree.newline_count_in(Utf32Offset(3)..Utf32Offset(1)),
-        Err(TextError::InvalidRange)
-    );
+    assert_eq!(tree.newline_count_in(Utf16Offset(2)..Utf16Offset(2)), 0);
 }
 
 /// Edits, slices, and concatenation retain accurate metadata and old snapshots.
@@ -239,23 +220,19 @@ fn edits_preserve_counts_and_snapshots() {
     let original = expected.clone();
     let replacement = Both::from_text("\n\té\r");
     for _ in 0..30 {
-        tree = tree.insert(ByteOffset(126), &replacement).unwrap();
+        tree = tree.insert(ByteOffset(126), &replacement);
         expected.insert_str(126, "\n\té\r");
         assert_counts(&tree, &expected);
-        tree = tree.delete(ByteOffset(126)..ByteOffset(131)).unwrap();
+        tree = tree.delete(ByteOffset(126)..ByteOffset(131));
         expected.replace_range(126..131, "");
         assert_counts(&tree, &expected);
     }
-    tree = tree
-        .replace(ByteOffset(127)..ByteOffset(130), &replacement)
-        .unwrap();
+    tree = tree.replace(ByteOffset(127)..ByteOffset(130), &replacement);
     expected.replace_range(127..130, "\n\té\r");
     assert_counts(&tree, &expected);
-    let slice = tree
-        .substring(ByteOffset(1)..ByteOffset(tree.summary().bytes))
-        .unwrap();
+    let slice = tree.substring(ByteOffset(1)..ByteOffset(tree.summary().bytes));
     assert_counts(&slice, &expected[1..]);
-    let joined = slice.concat(&replacement).unwrap();
+    let joined = slice.concat(&replacement);
     assert_counts(&joined, &format!("{}\n\té\r", &expected[1..]));
     assert_counts(&snapshot, &original);
 }

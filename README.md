@@ -25,6 +25,15 @@ The private text tree can independently track U+000A and U+0009 counts and
 per-chunk bitmaps through static markers. Grapheme tracking and the public
 API are not yet implemented.
 
+BigString preserves arbitrary bytes, including incomplete UTF-8 produced by
+byte edits. Unicode lengths and conversions use Rust's lossy UTF-8 decoding;
+joining fragments can restore a valid character. Byte ranges may split
+characters. Cross-unit conversions floor interior positions to the start of
+the decoded character (including UTF-16 surrogate-pair interiors), while
+conversions within the same unit retain the exact position. Callers must
+provide ordered, in-bounds ranges; debug builds assert those preconditions.
+Length overflow always panics.
+
 The current `gpui_sum_tree` cursor and iterator have a fixed 16-level stack.
 Extremely deep trees created by repeated self-concatenation can exceed it and
 panic during traversal; a logical length of 2^63 bytes reproduced this, but

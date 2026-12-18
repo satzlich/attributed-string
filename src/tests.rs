@@ -1,20 +1,11 @@
 //! Flat-string reference helpers and boundary tests for future text storage.
 
 use crate::big_string::{
-    BigString as GenericBigString, TextError,
+    BigString as GenericBigString,
     coordinates::{ByteOffset, Utf8Offset, Utf16Offset, Utf32Offset},
 };
 
 type BigString = GenericBigString;
-
-/// Describes why an offset cannot be mapped to a scalar boundary.
-#[derive(Debug, PartialEq, Eq)]
-enum OffsetError {
-    /// The offset exceeds the text length in its coordinate unit.
-    OutOfBounds,
-    /// The offset falls inside an encoded scalar.
-    NotScalarBoundary,
-}
 
 /// Text lengths in bytes, UTF-16 code units, and Unicode scalar values.
 #[derive(Debug, PartialEq, Eq)]
@@ -37,42 +28,35 @@ fn counts(text: &str) -> Counts {
 }
 
 /// Counts the prefix ending at a validated UTF-8 byte boundary.
-fn byte_prefix_counts(text: &str, offset: usize) -> Result<Counts, OffsetError> {
-    if offset > text.len() {
-        return Err(OffsetError::OutOfBounds);
-    }
-    let prefix = text.get(..offset).ok_or(OffsetError::NotScalarBoundary)?;
-    Ok(counts(prefix))
+fn byte_prefix_counts(text: &str, offset: usize) -> Option<Counts> {
+    text.get(..offset).map(counts)
 }
 
 /// Converts a UTF-16 offset to a byte offset without splitting a scalar.
-fn utf16_to_byte(text: &str, offset: usize) -> Result<usize, OffsetError> {
+fn utf16_to_byte(text: &str, offset: usize) -> Option<usize> {
     let mut utf16 = 0;
     for (byte, ch) in text.char_indices() {
         if utf16 == offset {
-            return Ok(byte);
+            return Some(byte);
         }
         utf16 += ch.len_utf16();
         if utf16 > offset {
-            return Err(OffsetError::NotScalarBoundary);
+            return None;
         }
     }
     if offset == utf16 {
-        Ok(text.len())
+        Some(text.len())
     } else {
-        Err(OffsetError::OutOfBounds)
+        None
     }
 }
 
 /// Converts a Unicode scalar offset to a byte offset.
-fn scalar_to_byte(text: &str, offset: usize) -> Result<usize, OffsetError> {
+fn scalar_to_byte(text: &str, offset: usize) -> Option<usize> {
     if offset == text.chars().count() {
-        return Ok(text.len());
+        return Some(text.len());
     }
-    text.char_indices()
-        .nth(offset)
-        .map(|(byte, _)| byte)
-        .ok_or(OffsetError::OutOfBounds)
+    text.char_indices().nth(offset).map(|(byte, _)| byte)
 }
 
 /// Builds deterministic text samples covering common Unicode boundaries.
@@ -111,38 +95,23 @@ fn byte_and_utf16_offsets_round_trip_at_scalar_boundaries() {
             if text.is_char_boundary(byte) {
                 let prefix = byte_prefix_counts(&text, byte).unwrap();
                 assert_eq!(prefix.bytes, byte);
-                assert_eq!(utf16_to_byte(&text, prefix.utf16), Ok(byte));
-                assert_eq!(scalar_to_byte(&text, prefix.scalars), Ok(byte));
+                assert_eq!(utf16_to_byte(&text, prefix.utf16), Some(byte));
+                assert_eq!(scalar_to_byte(&text, prefix.scalars), Some(byte));
             } else {
-                assert_eq!(
-                    byte_prefix_counts(&text, byte),
-                    Err(OffsetError::NotScalarBoundary)
-                );
+                assert_eq!(byte_prefix_counts(&text, byte), None);
             }
         }
-        assert_eq!(
-            byte_prefix_counts(&text, text.len() + 1),
-            Err(OffsetError::OutOfBounds)
-        );
-        assert_eq!(
-            utf16_to_byte(&text, counts(&text).utf16 + 1),
-            Err(OffsetError::OutOfBounds)
-        );
-        assert_eq!(
-            scalar_to_byte(&text, counts(&text).scalars + 1),
-            Err(OffsetError::OutOfBounds)
-        );
+        assert_eq!(byte_prefix_counts(&text, text.len() + 1), None);
+        assert_eq!(utf16_to_byte(&text, counts(&text).utf16 + 1), None);
+        assert_eq!(scalar_to_byte(&text, counts(&text).scalars + 1), None);
     }
 }
 
-/// Ensures a UTF-16 offset inside a surrogate pair is rejected.
+/// The flat exact-boundary oracle does not map a surrogate-pair interior.
 #[test]
-fn rejects_offset_inside_surrogate_pair() {
-    assert_eq!(
-        utf16_to_byte("a😀é", 2),
-        Err(OffsetError::NotScalarBoundary)
-    );
-    assert_eq!(utf16_to_byte("a😀é", 3), Ok(5));
+fn flat_oracle_requires_scalar_boundaries() {
+    assert_eq!(utf16_to_byte("a😀é", 2), None);
+    assert_eq!(utf16_to_byte("a😀é", 3), Some(5));
 }
 
 /// Checks chunked text and root summaries against the flat-string oracle.
@@ -162,7 +131,7 @@ fn chunked_text_matches_flat_oracle() {
         let expected = counts(&text);
         let summary = tree.summary();
 
-        assert_eq!(chunks.concat(), text);
+        assert_eq!(chunks.concat(), text.as_bytes());
         assert!(
             chunks
                 .iter()
@@ -175,7 +144,7 @@ fn chunked_text_matches_flat_oracle() {
     }
 }
 
-/// Checks every coordinate pair and invalid encoded position against flat text.
+/// Checks every coordinate pair and interior encoded position against flat text.
 #[test]
 fn typed_conversions_match_flat_boundaries() {
     let mut samples = corpus();
@@ -190,8 +159,7 @@ fn typed_conversions_match_flat_boundaries() {
         })
         .collect();
     let edited = BigString::from_text(&format!("{}é日😀end", "a".repeat(127)))
-        .insert(Utf16Offset(127), &BigString::from_text("😀"))
-        .unwrap();
+        .insert(Utf16Offset(127), &BigString::from_text("😀"));
     cases.push((format!("{}😀é日😀end", "a".repeat(127)), edited));
 
     for (text, tree) in cases {
@@ -200,18 +168,22 @@ fn typed_conversions_match_flat_boundaries() {
 
         macro_rules! check_destinations {
             ($source:expr, $byte:expr, $utf16:expr, $scalars:expr) => {{
-                assert_eq!(tree.convert_offset($source), Ok(ByteOffset($byte)));
-                assert_eq!(tree.convert_offset($source), Ok(Utf8Offset($byte)));
-                assert_eq!(tree.convert_offset($source), Ok(Utf16Offset($utf16)));
-                assert_eq!(tree.convert_offset($source), Ok(Utf32Offset($scalars)));
-            }};
-        }
-        macro_rules! check_error {
-            ($source:expr, $error:expr) => {{
-                assert_eq!(tree.convert_offset::<_, ByteOffset>($source), Err($error));
-                assert_eq!(tree.convert_offset::<_, Utf8Offset>($source), Err($error));
-                assert_eq!(tree.convert_offset::<_, Utf16Offset>($source), Err($error));
-                assert_eq!(tree.convert_offset::<_, Utf32Offset>($source), Err($error));
+                assert_eq!(
+                    tree.convert_offset::<_, ByteOffset>($source),
+                    ByteOffset($byte)
+                );
+                assert_eq!(
+                    tree.convert_offset::<_, Utf8Offset>($source),
+                    Utf8Offset($byte)
+                );
+                assert_eq!(
+                    tree.convert_offset::<_, Utf16Offset>($source),
+                    Utf16Offset($utf16)
+                );
+                assert_eq!(
+                    tree.convert_offset::<_, Utf32Offset>($source),
+                    Utf32Offset($scalars)
+                );
             }};
         }
 
@@ -221,11 +193,28 @@ fn typed_conversions_match_flat_boundaries() {
             check_destinations!(Utf16Offset(utf16), byte, utf16, scalars);
             check_destinations!(Utf32Offset(scalars), byte, utf16, scalars);
             for interior in byte + 1..byte + ch.len_utf8() {
-                check_error!(ByteOffset(interior), TextError::NotScalarBoundary);
-                check_error!(Utf8Offset(interior), TextError::NotScalarBoundary);
+                assert_eq!(
+                    tree.convert_offset::<_, Utf8Offset>(ByteOffset(interior)),
+                    Utf8Offset(interior)
+                );
+                assert_eq!(
+                    tree.convert_offset::<_, Utf16Offset>(ByteOffset(interior)),
+                    Utf16Offset(utf16)
+                );
+                assert_eq!(
+                    tree.convert_offset::<_, Utf32Offset>(Utf8Offset(interior)),
+                    Utf32Offset(scalars)
+                );
             }
             if ch.len_utf16() == 2 {
-                check_error!(Utf16Offset(utf16 + 1), TextError::NotScalarBoundary);
+                assert_eq!(
+                    tree.convert_offset::<_, ByteOffset>(Utf16Offset(utf16 + 1)),
+                    ByteOffset(byte)
+                );
+                assert_eq!(
+                    tree.convert_offset::<_, Utf16Offset>(Utf16Offset(utf16 + 1)),
+                    Utf16Offset(utf16 + 1)
+                );
             }
             utf16 += ch.len_utf16();
             scalars += 1;
@@ -235,34 +224,48 @@ fn typed_conversions_match_flat_boundaries() {
         check_destinations!(Utf8Offset(byte), byte, utf16, scalars);
         check_destinations!(Utf16Offset(utf16), byte, utf16, scalars);
         check_destinations!(Utf32Offset(scalars), byte, utf16, scalars);
-        check_error!(ByteOffset(byte + 1), TextError::OutOfBounds);
-        check_error!(Utf8Offset(byte + 1), TextError::OutOfBounds);
-        check_error!(Utf16Offset(utf16 + 1), TextError::OutOfBounds);
-        check_error!(Utf32Offset(scalars + 1), TextError::OutOfBounds);
     }
 }
 
-/// Checks typed ranges and edits, including empty and invalid endpoints.
+/// Checks typed ranges and edits, including empty ranges.
 #[test]
 fn typed_ranges_and_edits_validate_before_slicing() {
     let text = BigString::from_text("a😀é");
     let replacement = BigString::from_text("x");
 
-    assert_eq!(text.convert_offset(Utf32Offset(3)), Ok(ByteOffset(7)));
-    assert_eq!(text.convert_offset(Utf32Offset(3)), Ok(Utf8Offset(7)));
-    assert_eq!(text.convert_offset(Utf32Offset(3)), Ok(Utf16Offset(4)));
-    assert_eq!(text.convert_offset(Utf32Offset(3)), Ok(Utf32Offset(3)));
+    assert_eq!(
+        text.convert_offset::<_, ByteOffset>(Utf32Offset(3)),
+        ByteOffset(7)
+    );
+    assert_eq!(
+        text.convert_offset::<_, Utf8Offset>(Utf32Offset(3)),
+        Utf8Offset(7)
+    );
+    assert_eq!(
+        text.convert_offset::<_, Utf16Offset>(Utf32Offset(3)),
+        Utf16Offset(4)
+    );
+    assert_eq!(
+        text.convert_offset::<_, Utf32Offset>(Utf32Offset(3)),
+        Utf32Offset(3)
+    );
     macro_rules! check_range {
         ($range:expr) => {{
-            assert_eq!(text.convert_range($range), Ok(ByteOffset(1)..ByteOffset(5)));
-            assert_eq!(text.convert_range($range), Ok(Utf8Offset(1)..Utf8Offset(5)));
             assert_eq!(
-                text.convert_range($range),
-                Ok(Utf16Offset(1)..Utf16Offset(3))
+                text.convert_range::<_, ByteOffset>($range),
+                ByteOffset(1)..ByteOffset(5)
             );
             assert_eq!(
-                text.convert_range($range),
-                Ok(Utf32Offset(1)..Utf32Offset(2))
+                text.convert_range::<_, Utf8Offset>($range),
+                Utf8Offset(1)..Utf8Offset(5)
+            );
+            assert_eq!(
+                text.convert_range::<_, Utf16Offset>($range),
+                Utf16Offset(1)..Utf16Offset(3)
+            );
+            assert_eq!(
+                text.convert_range::<_, Utf32Offset>($range),
+                Utf32Offset(1)..Utf32Offset(2)
             );
         }};
     }
@@ -272,46 +275,27 @@ fn typed_ranges_and_edits_validate_before_slicing() {
     check_range!(Utf32Offset(1)..Utf32Offset(2));
     assert_eq!(
         text.convert_range::<_, Utf32Offset>(Utf8Offset(7)..Utf8Offset(7)),
-        Ok(Utf32Offset(3)..Utf32Offset(3))
-    );
-    assert_eq!(
-        text.convert_range::<_, ByteOffset>(Utf32Offset(3)..Utf32Offset(1)),
-        Err(TextError::InvalidRange)
-    );
-    assert_eq!(
-        text.convert_range::<_, ByteOffset>(Utf16Offset(0)..Utf16Offset(2)),
-        Err(TextError::NotScalarBoundary)
-    );
-    assert_eq!(
-        text.convert_range::<_, ByteOffset>(Utf16Offset(2)..Utf16Offset(4)),
-        Err(TextError::NotScalarBoundary)
-    );
-    assert_eq!(
-        text.convert_range::<_, ByteOffset>(Utf32Offset(0)..Utf32Offset(4)),
-        Err(TextError::OutOfBounds)
+        Utf32Offset(3)..Utf32Offset(3)
     );
 
     assert_eq!(
         text.substring(Utf16Offset(1)..Utf16Offset(3))
-            .unwrap()
             .chunks()
-            .collect::<String>(),
-        "😀"
+            .flatten()
+            .copied()
+            .collect::<Vec<_>>(),
+        "😀".as_bytes()
     );
     assert_eq!(
         text.replace(Utf32Offset(1)..Utf32Offset(2), &replacement)
-            .unwrap()
             .chunks()
-            .collect::<String>(),
-        "axé"
+            .flatten()
+            .copied()
+            .collect::<Vec<_>>(),
+        "axé".as_bytes()
     );
     assert_eq!(
-        text.insert(Utf8Offset(2), &replacement).unwrap_err(),
-        TextError::NotScalarBoundary
+        text.chunks().flatten().copied().collect::<Vec<_>>(),
+        "a😀é".as_bytes()
     );
-    assert_eq!(
-        text.delete(Utf16Offset(2)..Utf16Offset(2)).unwrap_err(),
-        TextError::NotScalarBoundary
-    );
-    assert_eq!(text.chunks().collect::<String>(), "a😀é");
 }

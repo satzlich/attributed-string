@@ -1,13 +1,13 @@
-//! Typed coordinates and exact conversions between scalar boundaries.
+//! Typed coordinates and lossy UTF-8 coordinate conversions.
 //! Offsets are relative to a particular text revision.
 
 use std::{cmp::Ordering, ops::Range};
 use sum_tree::{Bias, SeekTarget};
 
-use super::{BigString, Counter, Off, TextError, TextSummary};
+use super::{BigString, Counter, Off, TextSummary};
 
 /// The measurement used to locate an offset in tree summaries.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum OffsetUnit {
     /// UTF-8 bytes.
     Bytes,
@@ -85,19 +85,18 @@ impl<'a, O: TextOffset, N: Counter, T: Counter> SeekTarget<'a, TextSummary<N, T>
 }
 
 impl<N: Counter, T: Counter> BigString<Off, N, T> {
-    /// Converts an offset exactly, rejecting out-of-bounds and interior-scalar positions.
-    pub(crate) fn convert_offset<S: TextOffset, D: TextOffset>(
-        &self,
-        offset: S,
-    ) -> Result<D, TextError> {
+    /// Converts an in-bounds offset, flooring positions inside a decoded character.
+    /// Conversion within the same unit preserves the original offset.
+    pub(crate) fn convert_offset<S: TextOffset, D: TextOffset>(&self, offset: S) -> D {
         let total = self.summary();
         let position = offset.value();
         let length = S::UNIT.measure(total);
-        if position > length {
-            return Err(TextError::OutOfBounds);
+        debug_assert!(position <= length, "offset out of bounds");
+        if S::UNIT == D::UNIT {
+            return D::new(position);
         }
         if position == length {
-            return Ok(D::new(D::UNIT.measure(total)));
+            return D::new(D::UNIT.measure(total));
         }
 
         let mut cursor = self.0.cursor::<TextSummary<N, T>>(());
@@ -105,14 +104,13 @@ impl<N: Counter, T: Counter> BigString<Off, N, T> {
         let chunk = cursor.item().expect("in-bounds offset must have a chunk");
         let start = *cursor.start();
         let local = position - S::UNIT.measure(start);
-        let byte = match S::UNIT {
+        let mut byte = match S::UNIT {
             OffsetUnit::Bytes => local,
             OffsetUnit::Utf16 => select_bit(chunk.utf16_units, local),
             OffsetUnit::Utf32 => select_bit(chunk.scalar_starts, local),
         };
-        if !chunk.text.is_char_boundary(byte) {
-            return Err(TextError::NotScalarBoundary);
-        }
+        let starts = chunk.scalar_starts & (u128::MAX >> (127 - byte));
+        byte = 127 - starts.leading_zeros() as usize;
 
         let mask = if byte == 0 {
             0
@@ -124,19 +122,13 @@ impl<N: Counter, T: Counter> BigString<Off, N, T> {
             OffsetUnit::Utf16 => start.utf16 + (chunk.utf16_units & mask).count_ones() as usize,
             OffsetUnit::Utf32 => start.scalars + (chunk.scalar_starts & mask).count_ones() as usize,
         };
-        Ok(D::new(value))
+        D::new(value)
     }
 
-    /// Converts both endpoints of an ordered half-open range exactly.
-    /// Ranges are validated against this string, including empty ranges.
-    pub(crate) fn convert_range<S: TextOffset, D: TextOffset>(
-        &self,
-        range: Range<S>,
-    ) -> Result<Range<D>, TextError> {
-        if range.start > range.end {
-            return Err(TextError::InvalidRange);
-        }
-        Ok(self.convert_offset(range.start)?..self.convert_offset(range.end)?)
+    /// Converts both endpoints of an ordered, in-bounds half-open range.
+    pub(crate) fn convert_range<S: TextOffset, D: TextOffset>(&self, range: Range<S>) -> Range<D> {
+        debug_assert!(range.start <= range.end, "range start exceeds end");
+        self.convert_offset(range.start)..self.convert_offset(range.end)
     }
 }
 
