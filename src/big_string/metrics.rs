@@ -62,7 +62,7 @@ impl Counter for On {
     }
 }
 
-impl<N: Counter, T: Counter> BigString<Off, N, T> {
+impl<N: Counter, T: Counter> BigString<N, T> {
     /// Counts a tracked byte before a previously validated byte position.
     fn count_prefix(
         &self,
@@ -87,7 +87,7 @@ impl<N: Counter, T: Counter> BigString<Off, N, T> {
     }
 }
 
-impl<T: Counter> BigString<Off, On, T> {
+impl<T: Counter> BigString<On, T> {
     /// Returns the number of U+000A characters.
     pub(crate) fn newline_count(&self) -> usize {
         self.summary().newlines
@@ -103,7 +103,7 @@ impl<T: Counter> BigString<Off, On, T> {
     }
 }
 
-impl<N: Counter> BigString<Off, N, On> {
+impl<N: Counter> BigString<N, On> {
     /// Returns the number of U+0009 characters.
     pub(crate) fn tab_count(&self) -> usize {
         self.summary().tabs

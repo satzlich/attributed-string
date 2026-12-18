@@ -14,6 +14,7 @@ version = "0.1.0"
 dependencies = [
  "arrayvec",
  "gpui_sum_tree",
+ "unicode-segmentation",
 ]
 
 [[package]]
@@ -107,3 +108,9 @@ name = "stable_deref_trait"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
+
+[[package]]
+name = "unicode-segmentation"
+version = "1.13.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c6f5d3c3b1bf09027a88a6bc961fc00497d651009560b5463668dc81b0fa87a8"

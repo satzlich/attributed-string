@@ -1,0 +1,61 @@
+use unicode_segmentation::UnicodeSegmentation;
+
+use super::{
+    BigString,
+    metrics::{Off, On},
+};
+
+/// Checks every scalar and end position against the flat grapheme oracle.
+fn assert_boundaries(text: &str) {
+    type GraphemeText = BigString<Off, Off>;
+    let tree = GraphemeText::from_text(text);
+    let boundaries: Vec<_> = text.grapheme_indices(true).map(|(byte, _)| byte).collect();
+
+    for scalar in text
+        .char_indices()
+        .map(|(byte, _)| byte)
+        .chain(std::iter::once(text.len()))
+    {
+        assert_eq!(
+            tree.is_grapheme_boundary(scalar),
+            scalar == text.len() || boundaries.contains(&scalar)
+        );
+    }
+}
+
+/// Compares chunked grapheme boundaries with segmentation of the complete text.
+#[test]
+fn grapheme_boundaries_match_flat_segmentation() {
+    for text in [
+        String::new(),
+        "a\u{0301}b".into(),
+        "🇺🇸🇨🇦".into(),
+        "👩‍👩‍👧‍👦Z".into(),
+        "\r\n\r\na".into(),
+        format!("{}a\u{0301}{}", "x".repeat(127), "b".repeat(130)),
+    ] {
+        assert_boundaries(&text);
+    }
+}
+
+/// Verifies exact grapheme conversions and metadata rebuilt after an edit.
+#[test]
+fn exact_grapheme_conversions_and_edits() {
+    type GraphemeText = BigString<On, On>;
+    let text = GraphemeText::from_text("a\u{0301}😀");
+    assert!(text.is_grapheme_boundary(0));
+    assert!(text.is_grapheme_boundary(3));
+    assert!(!text.is_grapheme_boundary(1));
+    assert_eq!(text.grapheme_boundary_after(0), Some(3));
+    assert_eq!(text.grapheme_boundary_before(3), Some(0));
+    assert_eq!(text.grapheme_boundary_after(3), Some(7));
+
+    let snapshot = text.clone();
+    let edited = text.replace(
+        super::coordinates::ByteOffset(1)..super::coordinates::ByteOffset(1),
+        &GraphemeText::from_text("\u{0327}"),
+    );
+    assert!(snapshot.is_grapheme_boundary(3));
+    assert!(!edited.is_grapheme_boundary(3));
+    assert_boundaries("a\u{0301}\u{0327}😀");
+}

@@ -5,13 +5,13 @@ use std::{mem::size_of, ops::Range};
 use super::{
     BigString, Chunk, TextSummary,
     coordinates::{ByteOffset, TextOffset, Utf16Offset, Utf32Offset},
-    metrics::{Counter, Off, On},
+    metrics::{Off, On},
 };
 
 type Basic = BigString;
-type Lines = BigString<Off, On, Off>;
-type Tabs = BigString<Off, Off, On>;
-type Both = BigString<Off, On, On>;
+type Lines = BigString<On, Off>;
+type Tabs = BigString<Off, On>;
+type Both = BigString<On, On>;
 
 /// Checks totals and byte-range counts against a flat-string oracle.
 fn assert_counts(tree: &Both, text: &str) {
@@ -54,13 +54,9 @@ fn assert_counts(tree: &Both, text: &str) {
     }
 }
 
-/// All eight configurations exist, and the non-grapheme ones can be constructed.
+/// All four newline/tab configurations exist and can be constructed.
 #[test]
 fn policies_and_enabled_methods_are_available() {
-    let _: Option<BigString<On, Off, Off>> = None;
-    let _: Option<BigString<On, Off, On>> = None;
-    let _: Option<BigString<On, On, Off>> = None;
-    let _: Option<BigString<On, On, On>> = None;
     let _ = Basic::from_text("");
     let _ = Both::from_text("");
     let lines = Lines::from_text("\r\n\t\n");
@@ -109,12 +105,6 @@ fn disabled_capabilities_are_not_implemented() {
         }
     }
     impl<T> NoTab for T {}
-    trait NoConstructor {
-        fn from_text(_: &str) -> Unavailable {
-            Unavailable
-        }
-    }
-    impl<G, N: Counter, T: Counter> NoConstructor for BigString<G, N, T> {}
     let _: Unavailable = Basic::from_text("").newline_count();
     let _: Unavailable = Tabs::from_text("").newline_count();
     let _: Unavailable = Basic::from_text("").newline_count_in(ByteOffset(0)..ByteOffset(0));
@@ -123,24 +113,6 @@ fn disabled_capabilities_are_not_implemented() {
     let _: Unavailable = Lines::from_text("").tab_count();
     let _: Unavailable = Basic::from_text("").tab_count_in(ByteOffset(0)..ByteOffset(0));
     let _: Unavailable = Lines::from_text("").tab_count_in(ByteOffset(0)..ByteOffset(0));
-    let _: Unavailable = BigString::<On, Off, Off>::from_text("");
-    let _: Unavailable = BigString::<On, Off, On>::from_text("");
-    let _: Unavailable = BigString::<On, On, Off>::from_text("");
-    let _: Unavailable = BigString::<On, On, On>::from_text("");
-    macro_rules! assert_not_impl {
-        ($ty:ty, $capability:path) => {{
-            trait AmbiguousIfImplemented<A> {
-                fn check() {}
-            }
-            impl<T: ?Sized> AmbiguousIfImplemented<()> for T {}
-            impl<T: ?Sized + $capability> AmbiguousIfImplemented<u8> for T {}
-            let _ = <$ty as AmbiguousIfImplemented<_>>::check;
-        }};
-    }
-    assert_not_impl!(BigString<On, Off, Off>, Default);
-    assert_not_impl!(BigString<On, Off, On>, Default);
-    assert_not_impl!(BigString<On, On, Off>, Default);
-    assert_not_impl!(BigString<On, On, On>, Default);
 }
 
 /// Disabled counters and bitmaps occupy no summary or chunk storage.

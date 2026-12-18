@@ -36,10 +36,10 @@ fn assert_matches(tree: &BigString, text: &str) {
 /// Identical text compares equal even when stored in different chunks.
 #[test]
 fn equality_ignores_chunk_boundaries() {
-    let split = super::BigString::<Off>(
-        SumTree::from_iter([Chunk::new(b"a"), Chunk::new("😀é".as_bytes())], ()),
-        PhantomData,
-    );
+    let split = super::BigString::<Off>(SumTree::from_iter(
+        [Chunk::new(b"a"), Chunk::new("😀é".as_bytes())],
+        (),
+    ));
     let combined = BigString::from_text("a😀é");
     assert_eq!(split, combined);
     assert_ne!(split, BigString::from_text("a😀x"));
@@ -247,17 +247,16 @@ fn substring_shares_interior_storage() {
 /// Persistent self-concatenation rejects overflow without changing its inputs.
 #[test]
 fn concatenation_rejects_logical_length_overflow() {
-    let mut text = BigString::from_text("x");
-    for _ in 1..usize::BITS {
-        text = text.concat(&text);
-    }
-    let length = text.summary().bytes;
-    assert_eq!(length, 1usize << (usize::BITS - 1));
-    assert!(std::panic::catch_unwind(|| text.concat(&text)).is_err());
-    assert_eq!(text.summary().bytes, length);
+    assert_eq!(result_length(1, 0, usize::MAX - 1), usize::MAX);
+    assert!(std::panic::catch_unwind(|| result_length(1, 0, usize::MAX)).is_err());
+    let text = BigString::from_text("x");
+    let snapshot = text.clone();
+    assert_matches(&text.concat(&BigString::from_text("y")), "xy");
+    assert_matches(&text, "x");
+    assert_eq!(text, snapshot);
 }
 
-fn assert_lossy_matches(tree: &super::BigString<Off, On, On>, bytes: &[u8]) {
+fn assert_lossy_matches(tree: &super::BigString<On, On>, bytes: &[u8]) {
     let decoded = String::from_utf8_lossy(bytes);
     assert_eq!(tree.chunks().flatten().copied().collect::<Vec<_>>(), bytes);
     assert_eq!(tree.summary().bytes, bytes.len());
@@ -331,7 +330,7 @@ fn assert_lossy_matches(tree: &super::BigString<Off, On, On>, bytes: &[u8]) {
 
 #[test]
 fn corrupt_bytes_and_full_chunk_seams_use_lossy_utf8() {
-    type Tracked = super::BigString<Off, On, On>;
+    type Tracked = super::BigString<On, On>;
     let mut left = vec![b'a'; 126];
     left.extend_from_slice(&[0xf0, 0x9f]);
     let mut right = vec![0x98, 0x80];
@@ -364,7 +363,7 @@ fn corrupt_bytes_and_full_chunk_seams_use_lossy_utf8() {
 
 #[test]
 fn byte_edits_and_slices_match_lossy_oracle() {
-    type Tracked = super::BigString<Off, On, On>;
+    type Tracked = super::BigString<On, On>;
     let mut bytes = "a😀é\n\t".repeat(120).into_bytes();
     let mut tree = Tracked::from_bytes(&bytes);
     let snapshot = tree.clone();

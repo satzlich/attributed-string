@@ -8,3 +8,4 @@ license = "Apache-2.0"
 [dependencies]
 arrayvec = "0.7"
 gpui_sum_tree = "0.3.0"
+unicode-segmentation = "=1.13.3"

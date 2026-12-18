@@ -2,13 +2,15 @@
 
 use arrayvec::ArrayVec;
 use std::marker::PhantomData;
-use sum_tree::{ContextLessSummary, Item, SumTree};
+use sum_tree::{Bias, ContextLessSummary, Item, SumTree};
+use unicode_segmentation::{GraphemeCursor, GraphemeIncomplete};
 
 pub(crate) mod coordinates;
 mod edit;
 pub(crate) mod metrics;
 
 use coordinates::{ByteOffset, TextOffset};
+use edit::BytePosition;
 use metrics::{Counter, Off};
 
 /// Maximum byte length of a chunk.
@@ -48,7 +50,7 @@ impl<N: Counter, T: Counter> ContextLessSummary for TextSummary<N, T> {
 
 /// An inline byte chunk indexed by byte-position bitmaps.
 #[derive(Clone, Debug)]
-struct Chunk<N: Counter = Off, T: Counter = Off> {
+pub(crate) struct Chunk<N: Counter = Off, T: Counter = Off> {
     /// Raw bytes, bounded by `CHUNK_BYTES`.
     text: ArrayVec<u8, CHUNK_BYTES>,
     /// Set at the first byte of each lossy UTF-8 character.
@@ -132,18 +134,15 @@ impl<N: Counter, T: Counter> Item for Chunk<N, T> {
 
 /// A persistent byte sequence with lossy UTF-8 metrics, backed by a sum tree.
 #[derive(Clone, Debug)]
-pub(crate) struct BigString<G = Off, N: Counter = Off, T: Counter = Off>(
-    SumTree<Chunk<N, T>>,
-    PhantomData<G>,
-);
+pub(crate) struct BigString<N: Counter = Off, T: Counter = Off>(SumTree<Chunk<N, T>>);
 
-impl<N: Counter, T: Counter> Default for BigString<Off, N, T> {
+impl<N: Counter, T: Counter> Default for BigString<N, T> {
     fn default() -> Self {
-        Self(SumTree::default(), PhantomData)
+        Self(SumTree::default())
     }
 }
 
-impl<N: Counter, T: Counter> BigString<Off, N, T> {
+impl<N: Counter, T: Counter> BigString<N, T> {
     /// Builds scalar-aligned chunks and their aggregate lengths.
     pub(crate) fn from_text(text: &str) -> Self {
         Self::from_bytes(text.as_bytes())
@@ -164,7 +163,9 @@ impl<N: Counter, T: Counter> BigString<Off, N, T> {
             bytes = rest;
             Some(Chunk::new(chunk))
         });
-        Self(SumTree::from_iter(chunks, ()), PhantomData)
+        let chunks: Vec<_> = chunks.collect();
+        let tree = SumTree::from_iter(chunks, ());
+        Self(tree)
     }
 
     /// Returns the root's aggregate text lengths.
@@ -176,17 +177,130 @@ impl<N: Counter, T: Counter> BigString<Off, N, T> {
     pub(crate) fn chunks(&self) -> impl Iterator<Item = &[u8]> {
         self.0.iter().map(|chunk| chunk.text.as_slice())
     }
+
+    /// Returns the lossy text in this snapshot.
+    fn to_string(&self) -> String {
+        let bytes: Vec<_> = self.chunks().flatten().copied().collect();
+        String::from_utf8_lossy(&bytes).into_owned()
+    }
+
+    /// Returns a lossy chunk containing a byte position and that chunk's absolute start.
+    fn chunk_at(&self, position: usize) -> (usize, String) {
+        let mut cursor = self.0.cursor::<TextSummary<N, T>>(());
+        cursor.seek(&BytePosition(position), Bias::Right);
+        let (start, chunk) = match cursor.item() {
+            Some(chunk) => (*cursor.start(), chunk),
+            None => return (position, String::new()),
+        };
+        (
+            start.bytes,
+            String::from_utf8_lossy(&chunk.text).into_owned(),
+        )
+    }
+
+    /// Returns a lossy chunk ending at a byte position and that chunk's absolute start.
+    fn chunk_ending_at(&self, position: usize) -> (usize, String) {
+        let mut cursor = self.0.cursor::<TextSummary<N, T>>(());
+        cursor.seek(&BytePosition(position), Bias::Left);
+        let chunk = cursor.item().expect("byte position in range");
+        (
+            cursor.start().bytes,
+            String::from_utf8_lossy(&chunk.text).into_owned(),
+        )
+    }
+
+    /// Returns whether a byte position is an extended-grapheme boundary.
+    pub(crate) fn is_grapheme_boundary(&self, position: usize) -> bool {
+        debug_assert!(position <= self.summary().bytes);
+        if position == 0 || position == self.summary().bytes {
+            return true;
+        }
+        let (chunk_start, chunk) = self.chunk_at(position);
+        let mut cursor = GraphemeCursor::new(position, self.summary().bytes, true);
+        loop {
+            match cursor.is_boundary(&chunk, chunk_start) {
+                Ok(boundary) => return boundary,
+                Err(GraphemeIncomplete::PreContext(end)) => {
+                    let (context_start, context) = self.chunk_ending_at(end);
+                    cursor.provide_context(&context, context_start);
+                }
+                Err(GraphemeIncomplete::InvalidOffset) => {
+                    unreachable!("the containing chunk must contain the cursor")
+                }
+                Err(GraphemeIncomplete::PrevChunk | GraphemeIncomplete::NextChunk) => {
+                    unreachable!("is_boundary never requests a neighbouring chunk")
+                }
+            }
+        }
+    }
+
+    /// Returns the next grapheme boundary strictly after a byte position.
+    pub(crate) fn grapheme_boundary_after(&self, position: usize) -> Option<usize> {
+        debug_assert!(position <= self.summary().bytes);
+        if position == self.summary().bytes {
+            return None;
+        }
+        let (mut chunk_start, mut chunk) = self.chunk_at(position);
+        let mut cursor = GraphemeCursor::new(position, self.summary().bytes, true);
+        loop {
+            match cursor.next_boundary(&chunk, chunk_start) {
+                Ok(boundary) => return boundary,
+                Err(GraphemeIncomplete::PreContext(end)) => {
+                    let (context_start, context) = self.chunk_ending_at(end);
+                    cursor.provide_context(&context, context_start);
+                }
+                Err(GraphemeIncomplete::NextChunk) => {
+                    let (next_start, next_chunk) = self.chunk_at(cursor.cur_cursor());
+                    chunk_start = next_start;
+                    chunk = next_chunk;
+                }
+                Err(GraphemeIncomplete::InvalidOffset | GraphemeIncomplete::PrevChunk) => {
+                    unreachable!("next_boundary cannot request a previous chunk")
+                }
+            }
+        }
+    }
+
+    /// Returns the previous grapheme boundary strictly before a byte position.
+    pub(crate) fn grapheme_boundary_before(&self, position: usize) -> Option<usize> {
+        debug_assert!(position <= self.summary().bytes);
+        if position == 0 {
+            return None;
+        }
+        let (mut chunk_start, mut chunk) = self.chunk_ending_at(position);
+        let mut cursor = GraphemeCursor::new(position, self.summary().bytes, true);
+        loop {
+            match cursor.prev_boundary(&chunk, chunk_start) {
+                Ok(boundary) => return boundary,
+                Err(GraphemeIncomplete::PreContext(end)) => {
+                    let (context_start, context) = self.chunk_ending_at(end);
+                    cursor.provide_context(&context, context_start);
+                }
+                Err(GraphemeIncomplete::PrevChunk) => {
+                    let (previous_start, previous_chunk) =
+                        self.chunk_ending_at(cursor.cur_cursor());
+                    chunk_start = previous_start;
+                    chunk = previous_chunk;
+                }
+                Err(GraphemeIncomplete::InvalidOffset | GraphemeIncomplete::NextChunk) => {
+                    unreachable!("prev_boundary cannot request a following chunk")
+                }
+            }
+        }
+    }
 }
 
-impl<N: Counter, T: Counter> PartialEq for BigString<Off, N, T> {
+impl<N: Counter, T: Counter> PartialEq for BigString<N, T> {
     fn eq(&self, other: &Self) -> bool {
         self.summary().bytes == other.summary().bytes
             && self.chunks().flatten().eq(other.chunks().flatten())
     }
 }
 
-impl<N: Counter, T: Counter> Eq for BigString<Off, N, T> {}
+impl<N: Counter, T: Counter> Eq for BigString<N, T> {}
 
+#[cfg(test)]
+mod grapheme_tests;
 #[cfg(test)]
 mod metric_tests;
 #[cfg(test)]

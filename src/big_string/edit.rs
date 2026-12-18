@@ -1,11 +1,11 @@
 //! Persistent slicing and editing operations.
 
-use std::{cmp::Ordering, marker::PhantomData, ops::Range};
+use std::{cmp::Ordering, ops::Range};
 use sum_tree::{Bias, SeekTarget, SumTree};
 
 use super::{
-    BigString, ByteOffset, CHUNK_BYTES, Chunk, Counter, MIN_CHUNK_BYTES, Off, TextOffset,
-    TextSummary, decoding_units,
+    BigString, ByteOffset, CHUNK_BYTES, Chunk, Counter, MIN_CHUNK_BYTES, TextOffset, TextSummary,
+    decoding_units,
 };
 
 /// A byte offset used to seek within a text summary.
@@ -20,7 +20,7 @@ impl<'a, N: Counter, T: Counter> SeekTarget<'a, TextSummary<N, T>, TextSummary<N
     }
 }
 
-impl<N: Counter, T: Counter> BigString<Off, N, T> {
+impl<N: Counter, T: Counter> BigString<N, T> {
     /// Returns a persistent slice of a half-open typed range.
     /// Endpoints must be ordered and in bounds; byte ranges may split characters.
     pub(crate) fn substring<O: TextOffset>(&self, range: Range<O>) -> Self {
@@ -83,7 +83,7 @@ impl<N: Counter, T: Counter> BigString<Off, N, T> {
             let stop = range.end.min(cursor.end().bytes) - cursor.start().bytes;
             result.push(Chunk::new(&chunk.text[start..stop]), ());
             if range.end <= cursor.end().bytes {
-                return Self(result, PhantomData);
+                return Self(result);
             }
             cursor.next();
         }
@@ -95,7 +95,7 @@ impl<N: Counter, T: Counter> BigString<Off, N, T> {
                 result.push(Chunk::new(&chunk.text[..remaining]), ());
             }
         }
-        Self(result, PhantomData)
+        Self(result)
     }
 
     /// Appends a tree, repairing decoding and compacting the seam.
@@ -154,7 +154,8 @@ impl<N: Counter, T: Counter> BigString<Off, N, T> {
             split = end;
         }
         // The character being repaired may continue into another right-hand chunk.
-        self.append_compacted(Self(cursor.suffix(), PhantomData));
+        let suffix = cursor.suffix();
+        self.append_compacted(Self(suffix));
     }
 }
 

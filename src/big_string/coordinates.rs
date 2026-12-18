@@ -4,7 +4,7 @@
 use std::{cmp::Ordering, ops::Range};
 use sum_tree::{Bias, SeekTarget};
 
-use super::{BigString, Counter, Off, TextSummary};
+use super::{BigString, Counter, TextSummary};
 
 /// The measurement used to locate an offset in tree summaries.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -19,7 +19,7 @@ pub(crate) enum OffsetUnit {
 
 impl OffsetUnit {
     /// Returns the length measured in this unit.
-    fn measure<N: Counter, T: Counter>(self, summary: TextSummary<N, T>) -> usize {
+    pub(crate) fn measure<N: Counter, T: Counter>(self, summary: TextSummary<N, T>) -> usize {
         match self {
             Self::Bytes => summary.bytes,
             Self::Utf16 => summary.utf16,
@@ -84,7 +84,7 @@ impl<'a, O: TextOffset, N: Counter, T: Counter> SeekTarget<'a, TextSummary<N, T>
     }
 }
 
-impl<N: Counter, T: Counter> BigString<Off, N, T> {
+impl<N: Counter, T: Counter> BigString<N, T> {
     /// Converts an in-bounds offset, flooring positions inside a decoded character.
     /// Conversion within the same unit preserves the original offset.
     pub(crate) fn convert_offset<S: TextOffset, D: TextOffset>(&self, offset: S) -> D {
