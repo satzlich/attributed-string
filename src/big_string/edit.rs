@@ -1,5 +1,6 @@
 //! Persistent slicing and editing operations.
 
+use arrayvec::ArrayVec;
 use std::{cmp::Ordering, ops::Range};
 use sum_tree::{Bias, SeekTarget, SumTree};
 
@@ -45,10 +46,72 @@ impl<N: Counter, T: Counter> BigString<N, T> {
             replacement.summary().bytes,
         );
 
-        let mut result = self.slice_validated(0..range.start);
+        if let Some(result) = self.replace_within_chunk(&range, replacement) {
+            return result;
+        }
+        let mut cursor = self.0.cursor::<TextSummary<N, T>>(());
+        let mut result = Self(cursor.slice(&BytePosition(range.start), Bias::Right));
+        if let Some(chunk) = cursor.item() {
+            let prefix = range.start - cursor.start().bytes;
+            if prefix != 0 {
+                result.0.push(Chunk::new(&chunk.text[..prefix]), ());
+            }
+        }
+
+        cursor.seek_forward(&BytePosition(range.end), Bias::Right);
+        let mut suffix = SumTree::new(());
+        if let Some(chunk) = cursor.item() {
+            let offset = range.end - cursor.start().bytes;
+            if offset != 0 {
+                suffix.push(Chunk::new(&chunk.text[offset..]), ());
+                cursor.next();
+            }
+        }
+        suffix.append(cursor.suffix(), ());
         result.append_compacted(replacement.clone());
-        result.append_compacted(self.slice_validated(range.end..self.summary().bytes));
+        result.append_compacted(Self(suffix));
         result
+    }
+
+    /// Rebuilds just one chunk when a replacement fits within it.
+    fn replace_within_chunk(&self, range: &Range<usize>, replacement: &Self) -> Option<Self> {
+        if range.start == self.len_bytes() || replacement.len_bytes() > CHUNK_BYTES {
+            return None;
+        }
+        let (start, end, chunk) =
+            self.0
+                .find::<TextSummary<N, T>, _>((), &BytePosition(range.start), Bias::Right);
+        let chunk = chunk.expect("in-bounds offset must have a chunk");
+        if range.end > end.bytes {
+            return None;
+        }
+        let local_start = range.start - start.bytes;
+        let local_end = range.end - start.bytes;
+        if local_start + replacement.len_bytes() + chunk.text.len() - local_end > CHUNK_BYTES {
+            return None;
+        }
+
+        let mut bytes = ArrayVec::<u8, CHUNK_BYTES>::new();
+        bytes
+            .try_extend_from_slice(&chunk.text[..local_start])
+            .expect("replacement fits in chunk");
+        for part in replacement.chunks() {
+            bytes
+                .try_extend_from_slice(part)
+                .expect("replacement fits in chunk");
+        }
+        bytes
+            .try_extend_from_slice(&chunk.text[local_end..])
+            .expect("replacement fits in chunk");
+
+        let mut cursor = self.0.cursor::<TextSummary<N, T>>(());
+        let mut result = Self(cursor.slice(&BytePosition(range.start), Bias::Right));
+        if !bytes.is_empty() {
+            result.append_compacted(Self(SumTree::from_item(Chunk::new(&bytes), ())));
+        }
+        cursor.next();
+        result.append_compacted(Self(cursor.suffix()));
+        Some(result)
     }
 
     /// Returns a new string with text inserted at an in-bounds typed offset.
@@ -79,10 +142,11 @@ impl<N: Counter, T: Counter> BigString<N, T> {
         if position == self.summary().bytes {
             return (position, position);
         }
-        let mut cursor = self.0.cursor::<TextSummary<N, T>>(());
-        cursor.seek(&BytePosition(position), Bias::Right);
-        let chunk = cursor.item().expect("in-bounds offset must have a chunk");
-        let start = cursor.start().bytes;
+        let (start, _, chunk) =
+            self.0
+                .find::<TextSummary<N, T>, _>((), &BytePosition(position), Bias::Right);
+        let chunk = chunk.expect("in-bounds offset must have a chunk");
+        let start = start.bytes;
         let local = position - start;
         if chunk.text[local] & 0xc0 != 0x80 {
             return (position, position);

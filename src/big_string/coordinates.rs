@@ -107,10 +107,10 @@ impl<N: Counter, T: Counter> BigString<N, T> {
             return D::new(D::UNIT.measure(total));
         }
 
-        let mut cursor = self.0.cursor::<TextSummary<N, T>>(());
-        cursor.seek(&OffsetPosition(offset), Bias::Right);
-        let chunk = cursor.item().expect("in-bounds offset must have a chunk");
-        let start = *cursor.start();
+        let (start, _, chunk) =
+            self.0
+                .find::<TextSummary<N, T>, _>((), &OffsetPosition(offset), Bias::Right);
+        let chunk = chunk.expect("in-bounds offset must have a chunk");
         let local = position - S::UNIT.measure(start);
         let mut byte = match S::UNIT {
             OffsetUnit::Bytes => local,

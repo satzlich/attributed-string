@@ -54,6 +54,30 @@ fn chunk_bitmaps_index_unicode_scalars() {
     assert_ne!(end.utf16_units & (1u128 << 125), 0);
 }
 
+/// UTF-8 starts and surrogate units are indexed across block and word boundaries.
+#[test]
+fn chunk_bitmaps_match_mixed_utf8_at_block_edges() {
+    for suffix in [
+        "😀é日\t",
+        "\0\u{7f}\u{80}\u{7ff}\u{800}\u{d7ff}\u{e000}\u{ffff}\u{10000}\u{10ffff}",
+    ] {
+        for prefix in 0..=CHUNK_BYTES - suffix.len() {
+            let text = format!("{}{suffix}", "a".repeat(prefix));
+            let chunk = Chunk::new(text.as_bytes());
+            let mut starts = 0u128;
+            let mut units = 0u128;
+            for (index, ch) in text.char_indices() {
+                starts |= 1u128 << index;
+                units |= 1u128 << index;
+                if ch.len_utf16() == 2 {
+                    units |= 1u128 << (index + 1);
+                }
+            }
+            assert_eq!((chunk.scalar_starts, chunk.utf16_units), (starts, units));
+        }
+    }
+}
+
 /// Bitmap prefix counts agree with flat text at every scalar boundary.
 #[test]
 fn bitmap_prefixes_match_text() {
@@ -238,6 +262,22 @@ fn substring_shares_interior_storage() {
     let source = text.chunks().nth(100).unwrap().as_ptr();
     let shared = slice.chunks().nth(80).unwrap().as_ptr();
     assert_eq!(source, shared);
+}
+
+/// A local replacement preserves snapshots and shares untouched subtrees.
+#[test]
+fn local_replacement_shares_interior_storage() {
+    let text = BigString::from_text(&"a".repeat(CHUNK_BYTES * 240));
+    let snapshot = text.clone();
+    let edited = text.replace(ByteOffset(65)..ByteOffset(66), &BigString::from_text("x"));
+    let mut expected = "a".repeat(CHUNK_BYTES * 240);
+    expected.replace_range(65..66, "x");
+    assert_matches(&edited, &expected);
+    assert_eq!(text, snapshot);
+    assert_eq!(
+        text.chunks().nth(100).unwrap().as_ptr(),
+        edited.chunks().nth(100).unwrap().as_ptr()
+    );
 }
 
 /// Persistent self-concatenation rejects overflow without changing its inputs.

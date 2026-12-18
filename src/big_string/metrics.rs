@@ -3,7 +3,9 @@
 use std::{fmt::Debug, ops::Range};
 use sum_tree::Bias;
 
-use super::{BigString, ByteOffset, Chunk, TextOffset, TextSummary, edit::BytePosition};
+use super::{
+    BigString, ByteOffset, Chunk, TextOffset, TextSummary, edit::BytePosition, pack_byte_high_bits,
+};
 
 /// Disables an optional metric.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -52,13 +54,24 @@ impl Counter for On {
     type Bitmap = u128;
 
     fn bitmap(text: &[u8], byte: u8) -> u128 {
-        text.iter().enumerate().fold(0, |bits, (index, &value)| {
+        let needle = u64::from_le_bytes([byte; 8]);
+        let mut bits = 0u128;
+        let mut blocks = text.chunks_exact(8);
+        for (block_index, block) in blocks.by_ref().enumerate() {
+            let word = u64::from_le_bytes(block.try_into().expect("eight-byte block")) ^ needle;
+            // Mark zero bytes exactly, then pack their high bits into one byte.
+            let low_bits = word & 0x7f7f_7f7f_7f7f_7f7f;
+            let matches = !((low_bits + 0x7f7f_7f7f_7f7f_7f7f) | word | 0x7f7f_7f7f_7f7f_7f7f);
+            let packed = pack_byte_high_bits(matches);
+            bits |= u128::from(packed) << (block_index * 8);
+        }
+        let start = text.len() - blocks.remainder().len();
+        for (offset, &value) in blocks.remainder().iter().enumerate() {
             if value == byte {
-                bits | (1u128 << index)
-            } else {
-                bits
+                bits |= 1u128 << (start + offset);
             }
-        })
+        }
+        bits
     }
 
     fn count(bitmap: u128) -> usize {
