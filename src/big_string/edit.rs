@@ -21,9 +21,8 @@ impl<'a, N: Counter, T: Counter> SeekTarget<'a, TextSummary<N, T>, TextSummary<N
 }
 
 impl<N: Counter, T: Counter> BigString<N, T> {
-    /// Returns a persistent slice of a half-open typed range.
-    /// Interior byte endpoints are clipped inward to character boundaries.
-    /// Clipped endpoints are reported through the `log` crate.
+    /// Returns a persistent slice of a half-open range, logging via `log` and clipping interior
+    /// byte endpoints inward.
     /// Panics if the range is reversed or out of bounds.
     pub fn substring<O: TextOffset>(&self, range: Range<O>) -> Self {
         let range = self.convert_range::<O, ByteOffset>(range);
@@ -32,10 +31,8 @@ impl<N: Counter, T: Counter> BigString<N, T> {
         self.slice_validated(start..end)
     }
 
-    /// Returns a new string with the half-open typed range replaced.
-    /// Interior byte endpoints are clipped outward to character boundaries.
-    /// An empty range inside a character therefore replaces that character.
-    /// Clipped endpoints are reported through the `log` crate.
+    /// Returns a new string with the half-open range replaced, logging via `log` and clipping
+    /// interior byte endpoints outward (so an empty range inside a character replaces it).
     /// Panics if the range is invalid or the result's byte length overflows.
     pub fn replace<O: TextOffset>(&self, range: Range<O>, replacement: &Self) -> Self {
         let range = self.convert_range::<O, ByteOffset>(range);
@@ -49,6 +46,7 @@ impl<N: Counter, T: Counter> BigString<N, T> {
         if let Some(result) = self.replace_within_chunk(&range, replacement) {
             return result;
         }
+        // Reuse the cursor so the prefix and suffix share unchanged subtrees.
         let mut cursor = self.0.cursor::<TextSummary<N, T>>(());
         let mut result = Self(cursor.slice(&BytePosition(range.start), Bias::Right));
         if let Some(chunk) = cursor.item() {
@@ -73,7 +71,7 @@ impl<N: Counter, T: Counter> BigString<N, T> {
         result
     }
 
-    /// Rebuilds just one chunk when a replacement fits within it.
+    /// Returns the edited string if the replacement fits within one chunk.
     fn replace_within_chunk(&self, range: &Range<usize>, replacement: &Self) -> Option<Self> {
         if range.start == self.len_bytes() || replacement.len_bytes() > CHUNK_BYTES {
             return None;
@@ -114,15 +112,15 @@ impl<N: Counter, T: Counter> BigString<N, T> {
         Some(result)
     }
 
-    /// Returns a new string with text inserted at an in-bounds typed offset.
-    /// A byte offset inside a character replaces that character.
+    /// Returns a new string with text inserted, replacing the character if the byte offset is
+    /// inside it.
     /// Panics if the offset is out of bounds or the result's byte length overflows.
     pub fn insert<O: TextOffset>(&self, offset: O, text: &Self) -> Self {
         self.replace(offset..offset, text)
     }
 
-    /// Returns a new string with a half-open typed range deleted.
-    /// Interior byte endpoints are clipped outward to character boundaries.
+    /// Returns a new string with the half-open range deleted, logging via `log` and clipping
+    /// interior byte endpoints outward.
     /// Panics if the range is reversed or out of bounds.
     pub fn delete<O: TextOffset>(&self, range: Range<O>) -> Self {
         self.replace(range, &Self::default())
@@ -163,7 +161,7 @@ impl<N: Counter, T: Counter> BigString<N, T> {
         (start + floor, start + ceil)
     }
 
-    /// Slices a previously validated byte range, sharing complete interior subtrees.
+    /// Slices a previously validated byte range.
     fn slice_validated(&self, range: Range<usize>) -> Self {
         if range.is_empty() {
             return Self::default();
@@ -186,6 +184,7 @@ impl<N: Counter, T: Counter> BigString<N, T> {
             cursor.next();
         }
 
+        // Share complete interior subtrees between the edge fragments.
         result.append(cursor.slice(&BytePosition(range.end), Bias::Right), ());
         if let Some(chunk) = cursor.item() {
             let remaining = range.end - cursor.start().bytes;
@@ -197,8 +196,8 @@ impl<N: Counter, T: Counter> BigString<N, T> {
     }
 
     /// Appends a tree, compacting the seam.
-    /// The caller must ensure that the combined byte length fits in `usize`.
     fn append_compacted(&mut self, other: Self) {
+        // Callers must ensure the combined byte length fits in usize.
         let (Some(left), Some(right)) = (self.0.last(), other.0.first()) else {
             self.0.append(other.0, ());
             return;
@@ -247,8 +246,8 @@ impl<N: Counter, T: Counter> BigString<N, T> {
 }
 
 /// Computes the byte length after a splice, panicking on overflow.
-/// The removed length must not exceed the original length.
 pub(super) fn result_length(original: usize, removed: usize, inserted: usize) -> usize {
+    // Callers must validate the removed length even when debug assertions are disabled.
     debug_assert!(removed <= original);
     (original - removed)
         .checked_add(inserted)

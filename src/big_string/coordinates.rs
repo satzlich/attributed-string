@@ -92,8 +92,7 @@ impl<'a, O: TextOffset, N: Counter, T: Counter> SeekTarget<'a, TextSummary<N, T>
 }
 
 impl<N: Counter, T: Counter> BigString<N, T> {
-    /// Converts an in-bounds offset, flooring positions inside a decoded character.
-    /// Conversion within the same unit preserves the original offset.
+    /// Converts an in-bounds offset, flooring character-interior positions unless the units match.
     /// Panics if the offset exceeds the length in its source unit.
     pub fn convert_offset<S: TextOffset, D: TextOffset>(&self, offset: S) -> D {
         let total = self.summary();
