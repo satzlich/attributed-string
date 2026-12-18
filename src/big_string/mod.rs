@@ -1,4 +1,4 @@
-//! Persistent byte storage with lossy UTF-8 aggregate lengths.
+//! Persistent UTF-8 text storage with aggregate lengths.
 
 use arrayvec::ArrayVec;
 use std::marker::PhantomData;
@@ -18,14 +18,14 @@ const CHUNK_BYTES: usize = 128;
 /// Seam chunks below this size are candidates for compaction.
 const MIN_CHUNK_BYTES: usize = CHUNK_BYTES / 2;
 
-/// Additive byte, lossy UTF-16 code-unit, and lossy character counts.
+/// Additive byte, UTF-16 code-unit, and character counts.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct TextSummary<N: Counter = Off, T: Counter = Off> {
     /// Raw byte count.
     pub(crate) bytes: usize,
     /// UTF-16 code-unit count.
     pub(crate) utf16: usize,
-    /// Decoded scalar and replacement-character count.
+    /// Unicode scalar count.
     pub(crate) scalars: usize,
     /// U+000A count when enabled.
     newlines: N::Storage,
@@ -53,7 +53,7 @@ impl<N: Counter, T: Counter> ContextLessSummary for TextSummary<N, T> {
 pub(crate) struct Chunk<N: Counter = Off, T: Counter = Off> {
     /// Raw bytes, bounded by `CHUNK_BYTES`.
     text: ArrayVec<u8, CHUNK_BYTES>,
-    /// Set at the first byte of each lossy UTF-8 character.
+    /// Set at the first byte of each UTF-8 character.
     scalar_starts: u128,
     /// Set at each scalar start and one byte later for supplementary scalars.
     utf16_units: u128,
@@ -66,15 +66,16 @@ pub(crate) struct Chunk<N: Counter = Off, T: Counter = Off> {
 }
 
 impl<N: Counter, T: Counter> Chunk<N, T> {
-    /// Builds a chunk and indexes lossy UTF-8 characters and UTF-16 code units.
+    /// Builds a valid UTF-8 chunk and indexes its characters and UTF-16 code units.
     fn new(bytes: &[u8]) -> Self {
+        let valid = std::str::from_utf8(bytes).expect("chunk must contain valid UTF-8");
         let text = ArrayVec::try_from(bytes).expect("chunk exceeds byte capacity");
         let mut scalar_starts = 0u128;
         let mut utf16_units = 0u128;
-        for (byte, _, utf16_len) in decoding_units(&text) {
+        for (byte, ch) in valid.char_indices() {
             scalar_starts |= 1u128 << byte;
             utf16_units |= 1u128 << byte;
-            if utf16_len == 2 {
+            if ch.len_utf16() == 2 {
                 utf16_units |= 1u128 << (byte + 1);
             }
         }
@@ -91,33 +92,6 @@ impl<N: Counter, T: Counter> Chunk<N, T> {
     }
 }
 
-/// Byte ranges and UTF-16 lengths of characters in Rust's lossy UTF-8 decoding.
-fn decoding_units(mut bytes: &[u8]) -> impl Iterator<Item = (usize, usize, usize)> + '_ {
-    let mut offset = 0;
-    std::iter::from_fn(move || {
-        if bytes.is_empty() {
-            return None;
-        }
-        let probe = &bytes[..bytes.len().min(4)];
-        let (len, utf16_len) = match std::str::from_utf8(probe) {
-            Ok(valid) => {
-                let ch = valid.chars().next().unwrap();
-                (ch.len_utf8(), ch.len_utf16())
-            }
-            Err(error) if error.valid_up_to() > 0 => {
-                let valid = std::str::from_utf8(&probe[..error.valid_up_to()]).unwrap();
-                let ch = valid.chars().next().unwrap();
-                (ch.len_utf8(), ch.len_utf16())
-            }
-            Err(error) => (error.error_len().unwrap_or(bytes.len()), 1),
-        };
-        let start = offset;
-        offset += len;
-        bytes = &bytes[len..];
-        Some((start, offset, utf16_len))
-    })
-}
-
 impl<N: Counter, T: Counter> Item for Chunk<N, T> {
     type Summary = TextSummary<N, T>;
 
@@ -132,12 +106,10 @@ impl<N: Counter, T: Counter> Item for Chunk<N, T> {
     }
 }
 
-/// A persistent byte sequence with lossy UTF-8 metrics, backed by a sum tree.
+/// Persistent UTF-8 text backed by a sum tree.
 ///
-/// Byte edits may split UTF-8 sequences. Unicode measurements use the same
-/// replacement semantics as [`String::from_utf8_lossy`]; edits return new
-/// values and leave the original snapshot unchanged. `N` and `T` independently
-/// enable newline and tab counts using [`On`](metrics::On) or [`Off`](metrics::Off).
+/// Edits return new values and leave the original snapshot unchanged. `N` and `T`
+/// independently enable newline and tab counts using [`On`](metrics::On) or [`Off`](metrics::Off).
 #[derive(Clone, Debug)]
 pub struct BigString<N: Counter = Off, T: Counter = Off>(SumTree<Chunk<N, T>>);
 
@@ -149,24 +121,18 @@ impl<N: Counter, T: Counter> Default for BigString<N, T> {
 
 impl<N: Counter, T: Counter> BigString<N, T> {
     /// Builds scalar-aligned chunks and their aggregate lengths.
-    pub fn from_text(text: &str) -> Self {
-        Self::from_bytes(text.as_bytes())
-    }
-
-    /// Builds chunks without splitting a lossy UTF-8 decoding unit.
-    pub fn from_bytes(mut bytes: &[u8]) -> Self {
+    pub fn from_text(mut text: &str) -> Self {
         let chunks = std::iter::from_fn(|| {
-            if bytes.is_empty() {
+            if text.is_empty() {
                 return None;
             }
-            let end = decoding_units(bytes)
-                .take_while(|&(_, end, _)| end <= CHUNK_BYTES)
-                .last()
-                .unwrap()
-                .1;
-            let (chunk, rest) = bytes.split_at(end);
-            bytes = rest;
-            Some(Chunk::new(chunk))
+            let mut end = text.len().min(CHUNK_BYTES);
+            while !text.is_char_boundary(end) {
+                end -= 1;
+            }
+            let (chunk, rest) = text.split_at(end);
+            text = rest;
+            Some(Chunk::new(chunk.as_bytes()))
         });
         let chunks: Vec<_> = chunks.collect();
         let tree = SumTree::from_iter(chunks, ());
@@ -178,7 +144,7 @@ impl<N: Counter, T: Counter> BigString<N, T> {
         *self.0.summary()
     }
 
-    /// Iterates over raw byte chunks without flattening the tree.
+    /// Iterates over individually valid UTF-8 byte chunks without flattening the tree.
     pub fn chunks(&self) -> impl Iterator<Item = &[u8]> {
         self.0.iter().map(|chunk| chunk.text.as_slice())
     }
@@ -188,12 +154,12 @@ impl<N: Counter, T: Counter> BigString<N, T> {
         self.summary().bytes
     }
 
-    /// Returns the length in UTF-16 code units after lossy decoding.
+    /// Returns the length in UTF-16 code units.
     pub fn len_utf16(&self) -> usize {
         self.summary().utf16
     }
 
-    /// Returns the number of decoded Unicode scalar values, including replacements.
+    /// Returns the number of Unicode scalar values.
     pub fn len_chars(&self) -> usize {
         self.summary().scalars
     }
@@ -203,7 +169,7 @@ impl<N: Counter, T: Counter> BigString<N, T> {
         self.len_bytes() == 0
     }
 
-    /// Returns a lossy chunk containing a byte position and that chunk's absolute start.
+    /// Returns a chunk containing a byte position and that chunk's absolute start.
     fn chunk_at(&self, position: usize) -> (usize, String) {
         let mut cursor = self.0.cursor::<TextSummary<N, T>>(());
         cursor.seek(&BytePosition(position), Bias::Right);
@@ -213,25 +179,28 @@ impl<N: Counter, T: Counter> BigString<N, T> {
         };
         (
             start.bytes,
-            String::from_utf8_lossy(&chunk.text).into_owned(),
+            std::str::from_utf8(&chunk.text)
+                .expect("valid UTF-8 chunk")
+                .to_owned(),
         )
     }
 
-    /// Returns a lossy chunk ending at a byte position and that chunk's absolute start.
+    /// Returns a chunk ending at a byte position and that chunk's absolute start.
     fn chunk_ending_at(&self, position: usize) -> (usize, String) {
         let mut cursor = self.0.cursor::<TextSummary<N, T>>(());
         cursor.seek(&BytePosition(position), Bias::Left);
         let chunk = cursor.item().expect("byte position in range");
         (
             cursor.start().bytes,
-            String::from_utf8_lossy(&chunk.text).into_owned(),
+            std::str::from_utf8(&chunk.text)
+                .expect("valid UTF-8 chunk")
+                .to_owned(),
         )
     }
 
     /// Returns whether a byte position is an extended-grapheme boundary.
     ///
-    /// The text must be valid UTF-8, and the position must be an in-bounds
-    /// character boundary. These requirements are not fully checked.
+    /// The position must be an in-bounds character boundary; this is not fully checked.
     pub fn is_grapheme_boundary(&self, position: usize) -> bool {
         debug_assert!(position <= self.summary().bytes);
         if position == 0 || position == self.summary().bytes {
@@ -258,8 +227,7 @@ impl<N: Counter, T: Counter> BigString<N, T> {
 
     /// Returns the next grapheme boundary strictly after a byte position.
     ///
-    /// The text must be valid UTF-8, and the position must be an in-bounds
-    /// character boundary. These requirements are not fully checked.
+    /// The position must be an in-bounds character boundary; this is not fully checked.
     pub fn grapheme_boundary_after(&self, position: usize) -> Option<usize> {
         debug_assert!(position <= self.summary().bytes);
         if position == self.summary().bytes {
@@ -288,8 +256,7 @@ impl<N: Counter, T: Counter> BigString<N, T> {
 
     /// Returns the previous grapheme boundary strictly before a byte position.
     ///
-    /// The text must be valid UTF-8, and the position must be an in-bounds
-    /// character boundary. These requirements are not fully checked.
+    /// The position must be an in-bounds character boundary; this is not fully checked.
     pub fn grapheme_boundary_before(&self, position: usize) -> Option<usize> {
         debug_assert!(position <= self.summary().bytes);
         if position == 0 {

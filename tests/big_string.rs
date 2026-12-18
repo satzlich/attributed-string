@@ -50,3 +50,49 @@ fn public_operations_reject_invalid_positions() {
     );
     assert!(std::panic::catch_unwind(|| text.substring(ByteOffset(4)..ByteOffset(2))).is_err());
 }
+
+#[test]
+fn interior_byte_edits_clip_like_zed() {
+    let text = BigString::<On, On>::from_text("a😀bé");
+    let x = BigString::from_text("X");
+    let content = |value: &BigString<On, On>| {
+        String::from_utf8(value.chunks().flatten().copied().collect()).unwrap()
+    };
+    assert_eq!(content(&text.substring(ByteOffset(2)..ByteOffset(6))), "b");
+    assert_eq!(
+        content(&text.replace(ByteOffset(2)..ByteOffset(2), &x)),
+        "aXbé"
+    );
+    assert_eq!(content(&text.delete(ByteOffset(6)..ByteOffset(7))), "a😀b");
+    assert_eq!(content(&text), "a😀bé");
+}
+
+#[test]
+fn clipping_reports_character_interior_offsets() {
+    use std::cell::Cell;
+
+    thread_local! {
+        static REPORTED: Cell<bool> = const { Cell::new(false) };
+    }
+    struct Logger;
+    impl log::Log for Logger {
+        fn enabled(&self, metadata: &log::Metadata<'_>) -> bool {
+            metadata.level() == log::Level::Error
+        }
+        fn log(&self, record: &log::Record<'_>) {
+            if self.enabled(record.metadata())
+                && record.args().to_string().contains("byte offset 2")
+            {
+                REPORTED.set(true);
+            }
+        }
+        fn flush(&self) {}
+    }
+    static LOGGER: Logger = Logger;
+    log::set_logger(&LOGGER).unwrap();
+    log::set_max_level(log::LevelFilter::Error);
+
+    let text = BigString::<Off, Off>::from_text("a😀");
+    text.substring(ByteOffset(2)..ByteOffset(2));
+    assert!(REPORTED.get());
+}

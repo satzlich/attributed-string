@@ -5,7 +5,6 @@ use sum_tree::{Bias, SeekTarget, SumTree};
 
 use super::{
     BigString, ByteOffset, CHUNK_BYTES, Chunk, Counter, MIN_CHUNK_BYTES, TextOffset, TextSummary,
-    decoding_units,
 };
 
 /// A byte offset used to seek within a text summary.
@@ -22,19 +21,24 @@ impl<'a, N: Counter, T: Counter> SeekTarget<'a, TextSummary<N, T>, TextSummary<N
 
 impl<N: Counter, T: Counter> BigString<N, T> {
     /// Returns a persistent slice of a half-open typed range.
-    /// Endpoints must be ordered and in bounds; byte ranges may split characters.
+    /// Interior byte endpoints are clipped inward to character boundaries.
+    /// Clipped endpoints are reported through the `log` crate.
     /// Panics if the range is reversed or out of bounds.
     pub fn substring<O: TextOffset>(&self, range: Range<O>) -> Self {
         let range = self.convert_range::<O, ByteOffset>(range);
-        self.slice_validated(range.start.0..range.end.0)
+        let start = self.char_boundaries(range.start.0).1;
+        let end = self.char_boundaries(range.end.0).0.max(start);
+        self.slice_validated(start..end)
     }
 
     /// Returns a new string with the half-open typed range replaced.
-    /// Endpoints must be ordered and in bounds.
+    /// Interior byte endpoints are clipped outward to character boundaries.
+    /// An empty range inside a character therefore replaces that character.
+    /// Clipped endpoints are reported through the `log` crate.
     /// Panics if the range is invalid or the result's byte length overflows.
     pub fn replace<O: TextOffset>(&self, range: Range<O>, replacement: &Self) -> Self {
         let range = self.convert_range::<O, ByteOffset>(range);
-        let range = range.start.0..range.end.0;
+        let range = self.char_boundaries(range.start.0).0..self.char_boundaries(range.end.0).1;
         result_length(
             self.summary().bytes,
             range.end - range.start,
@@ -48,13 +52,14 @@ impl<N: Counter, T: Counter> BigString<N, T> {
     }
 
     /// Returns a new string with text inserted at an in-bounds typed offset.
+    /// A byte offset inside a character replaces that character.
     /// Panics if the offset is out of bounds or the result's byte length overflows.
     pub fn insert<O: TextOffset>(&self, offset: O, text: &Self) -> Self {
         self.replace(offset..offset, text)
     }
 
     /// Returns a new string with a half-open typed range deleted.
-    /// Endpoints must be ordered and in bounds.
+    /// Interior byte endpoints are clipped outward to character boundaries.
     /// Panics if the range is reversed or out of bounds.
     pub fn delete<O: TextOffset>(&self, range: Range<O>) -> Self {
         self.replace(range, &Self::default())
@@ -67,6 +72,31 @@ impl<N: Counter, T: Counter> BigString<N, T> {
         let mut result = self.clone();
         result.append_compacted(other.clone());
         result
+    }
+
+    /// Finds the character boundaries surrounding a validated byte position.
+    fn char_boundaries(&self, position: usize) -> (usize, usize) {
+        if position == self.summary().bytes {
+            return (position, position);
+        }
+        let mut cursor = self.0.cursor::<TextSummary<N, T>>(());
+        cursor.seek(&BytePosition(position), Bias::Right);
+        let chunk = cursor.item().expect("in-bounds offset must have a chunk");
+        let start = cursor.start().bytes;
+        let local = position - start;
+        if chunk.text[local] & 0xc0 != 0x80 {
+            return (position, position);
+        }
+        log::error!("byte offset {position} is inside a UTF-8 character; clipping to a boundary");
+        let mut floor = local;
+        while chunk.text[floor] & 0xc0 == 0x80 {
+            floor -= 1;
+        }
+        let mut ceil = local + 1;
+        while ceil < chunk.text.len() && chunk.text[ceil] & 0xc0 == 0x80 {
+            ceil += 1;
+        }
+        (start + floor, start + ceil)
     }
 
     /// Slices a previously validated byte range, sharing complete interior subtrees.
@@ -102,41 +132,32 @@ impl<N: Counter, T: Counter> BigString<N, T> {
         Self(result)
     }
 
-    /// Appends a tree, repairing decoding and compacting the seam.
+    /// Appends a tree, compacting the seam.
     /// The caller must ensure that the combined byte length fits in `usize`.
     fn append_compacted(&mut self, other: Self) {
         let (Some(left), Some(right)) = (self.0.last(), other.0.first()) else {
             self.0.append(other.0, ());
             return;
         };
-        // A truncated prefix at the left edge can become valid across the seam.
-        let may_heal = right.text[0] & 0xc0 == 0x80
-            && (left.text.len().saturating_sub(3)..left.text.len()).any(|start| {
-                matches!(
-                    std::str::from_utf8(&left.text[start..]),
-                    Err(error) if error.valid_up_to() == 0 && error.error_len().is_none()
-                )
-            });
-        if !may_heal && left.text.len() >= MIN_CHUNK_BYTES && right.text.len() >= MIN_CHUNK_BYTES {
+        if left.text.len() >= MIN_CHUNK_BYTES && right.text.len() >= MIN_CHUNK_BYTES {
             self.0.append(other.0, ());
             return;
         }
         let mut seam = Vec::with_capacity(left.text.len() + right.text.len());
         seam.extend_from_slice(&left.text);
         seam.extend_from_slice(&right.text);
+        let text = std::str::from_utf8(&seam).expect("valid UTF-8 chunks");
         let mut split = seam.len();
         if split > CHUNK_BYTES {
-            split = decoding_units(&seam)
-                .map(|(_, end, _)| end)
-                .take_while(|&end| end <= seam.len() / 2)
-                .last()
-                .unwrap();
+            split = seam.len() / 2;
+            while !text.is_char_boundary(split) {
+                split -= 1;
+            }
             if seam.len() - split > CHUNK_BYTES {
-                split = decoding_units(&seam)
-                    .map(|(_, end, _)| end)
-                    .take_while(|&end| end <= seam.len() / 3)
-                    .last()
-                    .unwrap();
+                split = seam.len() / 3;
+                while !text.is_char_boundary(split) {
+                    split -= 1;
+                }
             }
         }
         let right_len = right.text.len();
@@ -145,19 +166,17 @@ impl<N: Counter, T: Counter> BigString<N, T> {
         let mut cursor = other.0.cursor::<TextSummary<N, T>>(());
         cursor.seek(&BytePosition(right_len), Bias::Right);
         while split < seam.len() {
-            let end = if seam.len() - split <= CHUNK_BYTES {
+            let mut end = if seam.len() - split <= CHUNK_BYTES {
                 seam.len()
             } else {
-                decoding_units(&seam)
-                    .map(|(_, end, _)| end)
-                    .take_while(|&end| end <= split + (seam.len() - split) / 2)
-                    .last()
-                    .unwrap()
+                split + (seam.len() - split) / 2
             };
+            while !text.is_char_boundary(end) {
+                end -= 1;
+            }
             self.0.push(Chunk::new(&seam[split..end]), ());
             split = end;
         }
-        // The character being repaired may continue into another right-hand chunk.
         let suffix = cursor.suffix();
         self.append_compacted(Self(suffix));
     }

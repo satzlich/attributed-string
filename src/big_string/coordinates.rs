@@ -1,4 +1,4 @@
-//! Typed coordinates and lossy UTF-8 coordinate conversions.
+//! Typed coordinates and UTF-8 coordinate conversions.
 //! Offsets are relative to a particular text revision.
 
 use std::{cmp::Ordering, ops::Range};

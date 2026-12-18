@@ -4,7 +4,7 @@ An attributed string library for Rust, currently in development.
 
 ## BigString
 
-`BigString` is a persistent byte sequence; edits return a new value and leave
+`BigString` is persistent UTF-8 text; edits return a new value and leave
 the original unchanged. Typed offsets select byte, UTF-8, UTF-16, or UTF-32
 coordinates. Newline and tab tracking are independently enabled using `On`:
 
@@ -18,15 +18,17 @@ assert_eq!(text.len_bytes(), 6);
 assert_eq!(edited.chunks().flatten().copied().collect::<Vec<_>>(), b"hello!\n");
 ```
 
-Byte edits may split UTF-8 sequences. Unicode lengths and conversions use
-Rust's lossy UTF-8 decoding; joining fragments can restore a valid character.
-Cross-unit conversions floor interior positions to the start of the decoded
-character (including UTF-16 surrogate-pair interiors), while conversions
-within the same unit retain the exact position. Ranges must be ordered and
-in bounds; invalid ranges and length overflow panic.
+Construction accepts valid UTF-8 text only. Byte ranges inside a character
+are clipped inward for substrings and outward for edits, like Zed Rope. An
+empty edit range inside a character therefore replaces or deletes the entire
+character. Clipped endpoints are logged at error level through `log`.
+Cross-unit conversions floor interior positions to the start of
+the character (including UTF-16 surrogate-pair interiors), while conversions
+within the same unit retain the exact position. Ranges must be ordered and in
+bounds; invalid ranges and length overflow panic.
 
-Grapheme boundary queries require valid UTF-8 and an in-bounds UTF-8 character
-boundary; these preconditions are not fully checked. They use extended
+Grapheme boundary queries require an in-bounds UTF-8 character boundary;
+this precondition is not fully checked. They use extended
 grapheme clusters from `unicode-segmentation` 1.13.3.
 
 ## Development

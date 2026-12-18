@@ -2,10 +2,7 @@
 
 use sum_tree::Item;
 
-use super::{
-    coordinates::{Utf8Offset, Utf16Offset, Utf32Offset},
-    metrics::On,
-};
+use super::metrics::On;
 use super::{edit::result_length, *};
 
 type BigString = super::BigString;
@@ -27,10 +24,9 @@ fn assert_matches(tree: &BigString, text: &str) {
             tabs: (),
         }
     );
-    assert!(
-        tree.chunks()
-            .all(|chunk| !chunk.is_empty() && chunk.len() <= CHUNK_BYTES)
-    );
+    assert!(tree.chunks().all(|chunk| !chunk.is_empty()
+        && chunk.len() <= CHUNK_BYTES
+        && std::str::from_utf8(chunk).is_ok()));
 }
 
 /// Identical text compares equal even when stored in different chunks.
@@ -208,7 +204,7 @@ fn editing_conveniences_handle_empty_and_self_derived_inputs() {
         &text.delete(ByteOffset(0)..ByteOffset(text.summary().bytes)),
         "",
     );
-    assert_eq!(text.insert(ByteOffset(2), &empty), text);
+    assert_matches(&text.insert(ByteOffset(2), &empty), "ab");
 }
 
 /// Seam repair merges short chunks and redistributes oversized pairs.
@@ -256,148 +252,69 @@ fn concatenation_rejects_logical_length_overflow() {
     assert_eq!(text, snapshot);
 }
 
-fn assert_lossy_matches(tree: &super::BigString<On, On>, bytes: &[u8]) {
-    let decoded = String::from_utf8_lossy(bytes);
-    assert_eq!(tree.chunks().flatten().copied().collect::<Vec<_>>(), bytes);
-    assert_eq!(tree.summary().bytes, bytes.len());
-    assert_eq!(tree.summary().scalars, decoded.chars().count());
-    assert_eq!(tree.summary().utf16, decoded.encode_utf16().count());
-    assert_eq!(
-        tree.newline_count(),
-        bytes.iter().filter(|&&b| b == b'\n').count()
-    );
-    assert_eq!(
-        tree.tab_count(),
-        bytes.iter().filter(|&&b| b == b'\t').count()
-    );
-
-    let mut units = Vec::new();
-    let mut offset = 0;
-    for chunk in bytes.utf8_chunks() {
-        for ch in chunk.valid().chars() {
-            let end = offset + ch.len_utf8();
-            units.push((offset, end, ch.len_utf16()));
-            offset = end;
-        }
-        if !chunk.invalid().is_empty() {
-            let end = offset + chunk.invalid().len();
-            units.push((offset, end, 1));
-            offset = end;
-        }
-    }
-
-    let mut utf16 = 0;
-    for (scalar, &(start, end, width)) in units.iter().enumerate() {
-        for byte in start..end {
-            assert_eq!(
-                tree.convert_offset::<_, Utf8Offset>(ByteOffset(byte)),
-                Utf8Offset(byte)
-            );
-            assert_eq!(
-                tree.convert_offset::<_, Utf16Offset>(ByteOffset(byte)),
-                Utf16Offset(utf16)
-            );
-            assert_eq!(
-                tree.convert_offset::<_, Utf32Offset>(ByteOffset(byte)),
-                Utf32Offset(scalar)
-            );
-        }
-        for i in 0..width {
-            assert_eq!(
-                tree.convert_offset::<_, ByteOffset>(Utf16Offset(utf16 + i)),
-                ByteOffset(start)
-            );
-            assert_eq!(
-                tree.convert_offset::<_, Utf32Offset>(Utf16Offset(utf16 + i)),
-                Utf32Offset(scalar)
-            );
-        }
-        assert_eq!(
-            tree.convert_offset::<_, ByteOffset>(Utf32Offset(scalar)),
-            ByteOffset(start)
-        );
-        utf16 += width;
-    }
-    assert_eq!(
-        tree.convert_offset::<_, ByteOffset>(Utf16Offset(utf16)),
-        ByteOffset(bytes.len())
-    );
-    assert_eq!(
-        tree.convert_offset::<_, ByteOffset>(Utf32Offset(units.len())),
-        ByteOffset(bytes.len())
-    );
-}
-
+/// Character-interior ranges match Zed's inward slice and outward edit clipping.
 #[test]
-fn corrupt_bytes_and_full_chunk_seams_use_lossy_utf8() {
+fn interior_byte_ranges_preserve_valid_utf8() {
     type Tracked = super::BigString<On, On>;
-    let mut left = vec![b'a'; 126];
-    left.extend_from_slice(&[0xf0, 0x9f]);
-    let mut right = vec![0x98, 0x80];
-    right.extend_from_slice(&[b'b'; 126]);
-    let a = Tracked::from_bytes(&left);
-    let b = Tracked::from_bytes(&right);
-    let mut joined = left.clone();
-    joined.extend_from_slice(&right);
-    assert_lossy_matches(&a, &left);
-    assert_lossy_matches(&b, &right);
-    assert_lossy_matches(&a.concat(&b), &joined);
-
-    let mut fragmented = vec![b'x'; 127];
-    fragmented.extend_from_slice(&[0x9f, 0x98, 0x80]);
-    fragmented.extend_from_slice(&[b'y'; 70]);
-    let tail =
-        Tracked::from_bytes(&fragmented).substring(ByteOffset(127)..ByteOffset(fragmented.len()));
-    let mut healed = vec![0xf0];
-    healed.extend_from_slice(&fragmented[127..]);
-    assert_lossy_matches(&Tracked::from_bytes(&[0xf0]).concat(&tail), &healed);
-
-    for bytes in [
-        &[0xe2, 0x82, b'X', 0x80, 0xf0, 0x9f][..],
-        &[0xf0, 0x80, 0x80, 0x80, b'\n', b'\t'][..],
-        &[0xed, 0xa0, 0x80, 0xc2][..],
+    for text in [
+        "a😀bé".to_owned(),
+        format!("{}😀\n\té{}", "a".repeat(126), "b".repeat(130)),
     ] {
-        assert_lossy_matches(&Tracked::from_bytes(bytes), bytes);
-    }
-}
-
-#[test]
-fn byte_edits_and_slices_match_lossy_oracle() {
-    type Tracked = super::BigString<On, On>;
-    let mut bytes = "a😀é\n\t".repeat(120).into_bytes();
-    let mut tree = Tracked::from_bytes(&bytes);
-    let snapshot = tree.clone();
-    let original = bytes.clone();
-    let mut state = 0x9e37_79b9_u64;
-    let mut next = || {
-        state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
-        (state >> 32) as usize
-    };
-    for _ in 0..200 {
-        let start = next() % (bytes.len() + 1);
-        let end = (start + next() % 25).min(bytes.len());
-        let input = [0xf0, 0x9f, 0x98, 0x80, 0xe2, 0x82, b'x', b'\n', b'\t'];
-        let replacement: Vec<_> = (0..next() % 12)
-            .map(|_| input[next() % input.len()])
-            .collect();
-        let slice = tree.substring(ByteOffset(start)..ByteOffset(end));
-        assert_lossy_matches(&slice, &bytes[start..end]);
-        tree = tree.replace(
-            ByteOffset(start)..ByteOffset(end),
-            &Tracked::from_bytes(&replacement),
-        );
-        bytes.splice(start..end, replacement);
-        assert_lossy_matches(&tree, &bytes);
-        let end = bytes.len();
-        let start = next() % (end + 1);
+        let tree = Tracked::from_text(&text);
+        let replacement = Tracked::from_text("X😀\n");
+        let mut positions: Vec<_> = (0..=text.len().min(9)).collect();
+        if text.len() > 130 {
+            positions.extend(124..=135);
+            positions.push(text.len());
+        }
+        for &start in &positions {
+            for &end in positions.iter().filter(|&&end| end >= start) {
+                let floor = |mut p: usize| {
+                    while !text.is_char_boundary(p) {
+                        p -= 1;
+                    }
+                    p
+                };
+                let ceil = |mut p: usize| {
+                    while !text.is_char_boundary(p) {
+                        p += 1;
+                    }
+                    p
+                };
+                let slice_start = ceil(start);
+                let slice_end = floor(end).max(slice_start);
+                let slice = tree.substring(ByteOffset(start)..ByteOffset(end));
+                let edited = tree.replace(ByteOffset(start)..ByteOffset(end), &replacement);
+                let expected = format!("{}X😀\n{}", &text[..floor(start)], &text[ceil(end)..]);
+                for (result, expected) in [
+                    (slice, &text[slice_start..slice_end]),
+                    (edited, expected.as_str()),
+                ] {
+                    assert_eq!(
+                        result.chunks().flatten().copied().collect::<Vec<_>>(),
+                        expected.as_bytes()
+                    );
+                    assert!(
+                        result
+                            .chunks()
+                            .all(|chunk| std::str::from_utf8(chunk).is_ok())
+                    );
+                    assert_eq!(result.len_utf16(), expected.encode_utf16().count());
+                    assert_eq!(result.len_chars(), expected.chars().count());
+                    assert_eq!(
+                        result.newline_count(),
+                        expected.bytes().filter(|&b| b == b'\n').count()
+                    );
+                    assert_eq!(
+                        result.tab_count(),
+                        expected.bytes().filter(|&b| b == b'\t').count()
+                    );
+                }
+            }
+        }
         assert_eq!(
-            tree.newline_count_in(ByteOffset(start)..ByteOffset(end)),
-            bytes[start..end].iter().filter(|&&b| b == b'\n').count()
-        );
-        assert_eq!(
-            tree.tab_count_in(ByteOffset(start)..ByteOffset(end)),
-            bytes[start..end].iter().filter(|&&b| b == b'\t').count()
+            tree.chunks().flatten().copied().collect::<Vec<_>>(),
+            text.as_bytes()
         );
     }
-    assert_lossy_matches(&snapshot, &original);
 }
