@@ -1,18 +1,25 @@
 use sum_tree::{Bias, SumTree};
 use unicode_segmentation::{GraphemeCursor, GraphemeIncomplete};
 
-use super::{
-    Chunk, TextSummary, CHUNK_BYTES,
-    coordinates::ByteOffset,
-    metrics::{Counter, Off},
-};
+use super::{Chunk, TextSummary, CHUNK_BYTES, MIN_CHUNK_BYTES};
+use super::coordinates::{self, ByteOffset, TextOffset};
+use super::metrics::{self, Counter, Off};
+
+mod edit;
+#[cfg(test)]
+mod grapheme_tests;
+mod query;
+#[cfg(test)]
+mod tests;
 
 /// Persistent UTF-8 text backed by a sum tree; edits leave the original snapshot unchanged.
 /// `N` and `T` independently enable newline and tab counts using [`On`](super::metrics::On) or
 /// [`Off`](super::metrics::Off). Custom [`Counter`] policies may be used, but metric query methods
 /// require the relevant policy to be `On`.
 #[derive(Clone, Debug)]
-pub struct BigString<N: Counter = Off, T: Counter = Off>(pub(super) SumTree<Chunk<N, T>>);
+pub struct BigString<N: Counter = Off, T: Counter = Off>(
+    pub(in crate::big_string) SumTree<Chunk<N, T>>,
+);
 
 impl<N: Counter, T: Counter> Default for BigString<N, T> {
     fn default() -> Self {
