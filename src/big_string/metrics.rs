@@ -4,10 +4,8 @@ use std::{cmp::Ordering, fmt::Debug, ops::Range};
 use sum_tree::{Bias, SeekTarget};
 
 use super::{
-    BigString, ByteOffset, Chunk, TextOffset, TextSummary,
-    coordinates::{Point, PointUtf16, Utf16Offset, select_bit},
-    edit::BytePosition,
-    pack_byte_high_bits,
+    BigString, ByteOffset, Chunk, TextOffset, TextSummary, coordinates::select_bit,
+    edit::BytePosition, pack_byte_high_bits,
 };
 
 /// Seeks by a selected tracked count in a text summary.
@@ -166,59 +164,6 @@ impl<T: Counter> BigString<On, T> {
         )
     }
 
-    /// Returns the byte-column point for an in-bounds byte offset.
-    /// Panics if the offset exceeds the byte length.
-    pub fn offset_to_point(&self, offset: ByteOffset) -> Point {
-        self.offset_to_points(offset).0
-    }
-
-    /// Computes byte and UTF-16 points from the same tree lookup.
-    fn offset_to_points(&self, offset: ByteOffset) -> (Point, PointUtf16) {
-        assert!(offset.0 <= self.len_bytes(), "byte offset out of bounds");
-        if self.len_bytes() == 0 {
-            return (Point::default(), PointUtf16::default());
-        }
-        let (start, _, chunk) =
-            self.0
-                .find::<TextSummary<On, T>, _>((), &BytePosition(offset.0), Bias::Left);
-        let chunk = chunk.expect("in-bounds offset must have a chunk");
-        let local = offset.0 - start.bytes;
-        let newlines = chunk.newline_bitmap & low_bits(local);
-        let row = start.newlines + newlines.count_ones() as usize;
-        let line_start = if newlines != 0 {
-            start.bytes + (127 - newlines.leading_zeros() as usize) + 1
-        } else if row == 0 {
-            0
-        } else {
-            self.byte_offset_of_newline(row - 1).0 + 1
-        };
-        let mut floor = local;
-        while floor < chunk.text.len() && chunk.text.as_bytes()[floor] & 0xc0 == 0x80 {
-            floor -= 1;
-        }
-        let local_utf16 = (chunk.utf16_units & low_bits(floor)).count_ones() as usize;
-        let column_utf16 = if line_start >= start.bytes {
-            local_utf16
-                - (chunk.utf16_units & low_bits(line_start - start.bytes)).count_ones() as usize
-        } else {
-            start.utf16 + local_utf16
-                - self
-                    .convert_offset::<_, Utf16Offset>(ByteOffset(line_start))
-                    .0
-        };
-        let point = Point {
-            row,
-            column: offset.0 - line_start,
-        };
-        (
-            point,
-            PointUtf16 {
-                row,
-                column: column_utf16,
-            },
-        )
-    }
-
     /// Finds the byte range of a line without its terminating newline.
     fn line_bounds(&self, row: usize) -> Range<usize> {
         let count = self.newline_count();
@@ -252,102 +197,6 @@ impl<T: Counter> BigString<On, T> {
     /// Panics if the zero-based line number is out of bounds.
     pub fn line_len(&self, row: usize) -> usize {
         self.line_bounds(row).len()
-    }
-
-    /// Converts a byte-column point to a byte offset.
-    /// Panics if the line or column is out of bounds.
-    pub fn point_to_offset(&self, point: Point) -> ByteOffset {
-        let range = self.line_bounds(point.row);
-        assert!(point.column <= range.len(), "column out of bounds");
-        ByteOffset(range.start + point.column)
-    }
-
-    /// Converts a byte offset to a UTF-16-column point, flooring character-interior positions.
-    /// Panics if the offset exceeds the byte length.
-    pub fn offset_to_point_utf16(&self, offset: ByteOffset) -> PointUtf16 {
-        self.offset_to_points(offset).1
-    }
-
-    /// Converts a byte-column point to a UTF-16-column point, flooring character interiors.
-    /// Panics if the line or column is out of bounds.
-    pub fn point_to_point_utf16(&self, point: Point) -> PointUtf16 {
-        let offset = self.point_to_offset(point);
-        self.offset_to_point_utf16(offset)
-    }
-
-    /// Converts a UTF-16-column point to a UTF-16 offset.
-    /// Panics if the line or column is out of bounds.
-    pub fn point_utf16_to_offset_utf16(&self, point: PointUtf16) -> Utf16Offset {
-        self.utf16_point_offsets(point).1
-    }
-
-    /// Resolves a UTF-16 point to byte and UTF-16 offsets.
-    fn utf16_point_offsets(&self, point: PointUtf16) -> (ByteOffset, Utf16Offset) {
-        let range = self.line_bounds(point.row);
-        if range.start == self.len_bytes() {
-            assert!(point.column == 0, "column out of bounds");
-            return (ByteOffset(range.start), Utf16Offset(self.len_utf16()));
-        }
-        let (chunk_start, chunk_end, chunk) =
-            self.0
-                .find::<TextSummary<On, T>, _>((), &BytePosition(range.start), Bias::Right);
-        let chunk = chunk.expect("line start in range");
-        if range.end <= chunk_end.bytes {
-            let before = (chunk.utf16_units & low_bits(range.start - chunk_start.bytes))
-                .count_ones() as usize;
-            let end =
-                (chunk.utf16_units & low_bits(range.end - chunk_start.bytes)).count_ones() as usize;
-            assert!(point.column <= end - before, "column out of bounds");
-            let utf16 = Utf16Offset(chunk_start.utf16 + before + point.column);
-            let byte = if point.column == end - before {
-                range.end
-            } else {
-                let unit = select_bit(chunk.utf16_units, before + point.column);
-                let starts = chunk.scalar_starts & low_bits(unit + 1);
-                chunk_start.bytes + (127 - starts.leading_zeros() as usize)
-            };
-            return (ByteOffset(byte), utf16);
-        }
-        let start = self
-            .convert_offset::<_, Utf16Offset>(ByteOffset(range.start))
-            .0;
-        let end = self
-            .convert_offset::<_, Utf16Offset>(ByteOffset(range.end))
-            .0;
-        assert!(point.column <= end - start, "column out of bounds");
-        let utf16 = Utf16Offset(start + point.column);
-        (self.convert_offset(utf16), utf16)
-    }
-
-    /// Converts a UTF-16-column point to a byte offset, flooring surrogate-pair interiors.
-    /// Panics if the line or column is out of bounds.
-    pub fn point_utf16_to_offset(&self, point: PointUtf16) -> ByteOffset {
-        self.utf16_point_offsets(point).0
-    }
-
-    /// Converts a UTF-16-column point to a byte-column point, flooring surrogate-pair interiors.
-    /// Panics if the line or column is out of bounds.
-    pub fn point_utf16_to_point(&self, point: PointUtf16) -> Point {
-        self.offset_to_point(self.point_utf16_to_offset(point))
-    }
-
-    /// Converts a byte-column point to a UTF-16 offset, flooring character interiors.
-    /// Panics if the line or column is out of bounds.
-    pub fn point_to_offset_utf16(&self, point: Point) -> Utf16Offset {
-        self.convert_offset(self.point_to_offset(point))
-    }
-
-    /// Converts a UTF-16 offset to a UTF-16-column point, preserving surrogate-pair interiors.
-    /// Panics if the offset exceeds the UTF-16 length.
-    pub fn offset_utf16_to_point_utf16(&self, offset: Utf16Offset) -> PointUtf16 {
-        let byte = self.convert_offset::<_, ByteOffset>(offset);
-        let row = self.offset_to_point(byte).row;
-        let start = self.line_bounds(row).start;
-        let start = self.convert_offset::<_, Utf16Offset>(ByteOffset(start)).0;
-        PointUtf16 {
-            row,
-            column: offset.0 - start,
-        }
     }
 }
 

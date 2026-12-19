@@ -1,8 +1,7 @@
 use std::hint::black_box;
 
 use attributed_string::{
-    BigString, ByteOffset, Counter, Off, On, Point, PointUtf16, Utf8Offset, Utf16Offset,
-    Utf32Offset,
+    BigString, ByteOffset, Counter, Off, On, Utf8Offset, Utf16Offset, Utf32Offset,
 };
 use unicode_segmentation::UnicodeSegmentation;
 use zed_rope::{Point as ZedPoint, Rope as Zed};
@@ -31,15 +30,6 @@ fn is_tracked_case(name: &str) -> bool {
             | "tab_rank"
             | "newline_count_in"
             | "tab_count_in"
-            | "byte_to_point"
-            | "point_to_byte"
-            | "byte_to_point16"
-            | "point16_to_byte"
-            | "point_to_point16"
-            | "point16_to_point"
-            | "point_to_utf16_offset"
-            | "point16_to_utf16_offset"
-            | "utf16_offset_to_point16"
             | "line_len"
     )
 }
@@ -126,8 +116,6 @@ fn run<N: Counter, T: Counter>() {
     let mut positions16 = Vec::new();
     let mut positions32 = Vec::new();
     let mut raw16 = Vec::new();
-    let mut points = Vec::new();
-    let mut points16 = Vec::new();
     let mut rows = Vec::new();
     let mut short = Vec::new();
     let mut long = Vec::new();
@@ -140,14 +128,6 @@ fn run<N: Counter, T: Counter>() {
         }
         let row = newlines.partition_point(|&i| i < boundary);
         let start = if row == 0 { 0 } else { newlines[row - 1] + 1 };
-        let point = Point {
-            row,
-            column: boundary - start,
-        };
-        let point16 = PointUtf16 {
-            row,
-            column: utf16[boundary] - utf16[start],
-        };
         let make_range = |width| {
             let mut end = boundary + width;
             while !text.is_char_boundary(end) {
@@ -161,8 +141,6 @@ fn run<N: Counter, T: Counter>() {
         positions32.push(utf32[boundary]);
         let u16_offset = state as usize % count;
         raw16.push(u16_offset);
-        points.push(point);
-        points16.push(point16);
         rows.push(row);
         short.push(make_range(16));
         long.push(make_range(512));
@@ -255,51 +233,6 @@ fn run<N: Counter, T: Counter>() {
         );
         assert_eq!(
             zed.offset_utf16_to_offset(zed_rope::OffsetUtf16(utf16[boundary])),
-            boundary
-        );
-        assert_eq!(tracked.offset_to_point(ByteOffset(boundary)), point);
-        let zp = zed.offset_to_point(boundary);
-        assert_eq!(
-            (zp.row as usize, zp.column as usize),
-            (point.row, point.column)
-        );
-        assert_eq!(tracked.point_to_offset(point).0, boundary);
-        assert_eq!(
-            zed.point_to_offset(ZedPoint::new(point.row as u32, point.column as u32)),
-            boundary
-        );
-        assert_eq!(tracked.offset_to_point_utf16(ByteOffset(boundary)), point16);
-        assert_eq!(tracked.point_to_point_utf16(point), point16);
-        assert_eq!(tracked.point_utf16_to_point(point16), point);
-        assert_eq!(
-            tracked.point_to_offset_utf16(point),
-            Utf16Offset(utf16[boundary])
-        );
-        assert_eq!(
-            tracked.point_utf16_to_offset_utf16(point16),
-            Utf16Offset(utf16[boundary])
-        );
-        assert_eq!(
-            tracked.offset_utf16_to_point_utf16(Utf16Offset(utf16[boundary])),
-            point16
-        );
-        let zp16 = zed.offset_to_point_utf16(boundary);
-        assert_eq!(
-            (zp16.row as usize, zp16.column as usize),
-            (point16.row, point16.column)
-        );
-        let zp = ZedPoint::new(point.row as u32, point.column as u32);
-        let zp16 = zed_rope::PointUtf16::new(point16.row as u32, point16.column as u32);
-        assert_eq!(zed.point_to_point_utf16(zp), zp16);
-        assert_eq!(zed.point_utf16_to_point(zp16), zp);
-        assert_eq!(zed.point_to_offset_utf16(zp).0, utf16[boundary]);
-        assert_eq!(zed.point_utf16_to_offset_utf16(zp16).0, utf16[boundary]);
-        assert_eq!(tracked.point_utf16_to_offset(point16).0, boundary);
-        assert_eq!(
-            zed.point_utf16_to_offset(zed_rope::PointUtf16::new(
-                point16.row as u32,
-                point16.column as u32
-            )),
             boundary
         );
         assert_eq!(tracked.byte_offset_of_newline(row).0, newlines[row]);
@@ -778,123 +711,6 @@ fn run<N: Counter, T: Counter>() {
         p,
         tracked.tab_count_in(ByteOffset(0)..ByteOffset(black_box(p))),
         &positions
-    );
-    bench!(
-        "byte_to_point/big",
-        p,
-        tracked.offset_to_point(ByteOffset(black_box(p))),
-        &positions
-    );
-    bench!(
-        "byte_to_point/zed",
-        p,
-        zed.offset_to_point(black_box(p)),
-        &positions
-    );
-    bench!(
-        "point_to_byte/big",
-        p,
-        tracked.point_to_offset(black_box(p)),
-        &points
-    );
-    bench!(
-        "point_to_byte/zed",
-        p,
-        zed.point_to_offset(ZedPoint::new(black_box(p.row) as u32, p.column as u32)),
-        &points
-    );
-    bench!(
-        "byte_to_point16/big",
-        p,
-        tracked.offset_to_point_utf16(ByteOffset(black_box(p))),
-        &positions
-    );
-    bench!(
-        "byte_to_point16/zed",
-        p,
-        zed.offset_to_point_utf16(black_box(p)),
-        &positions
-    );
-    bench!(
-        "point16_to_byte/big",
-        p,
-        tracked.point_utf16_to_offset(black_box(p)),
-        &points16
-    );
-    bench!(
-        "point16_to_byte/zed",
-        p,
-        zed.point_utf16_to_offset(zed_rope::PointUtf16::new(
-            black_box(p.row) as u32,
-            p.column as u32
-        )),
-        &points16
-    );
-    bench!(
-        "point_to_point16/big",
-        p,
-        tracked.point_to_point_utf16(black_box(p)),
-        &points
-    );
-    bench!(
-        "point_to_point16/zed",
-        p,
-        zed.point_to_point_utf16(ZedPoint::new(black_box(p.row) as u32, p.column as u32)),
-        &points
-    );
-    bench!(
-        "point16_to_point/big",
-        p,
-        tracked.point_utf16_to_point(black_box(p)),
-        &points16
-    );
-    bench!(
-        "point16_to_point/zed",
-        p,
-        zed.point_utf16_to_point(zed_rope::PointUtf16::new(
-            black_box(p.row) as u32,
-            p.column as u32
-        )),
-        &points16
-    );
-    bench!(
-        "point_to_utf16_offset/big",
-        p,
-        tracked.point_to_offset_utf16(black_box(p)),
-        &points
-    );
-    bench!(
-        "point_to_utf16_offset/zed",
-        p,
-        zed.point_to_offset_utf16(ZedPoint::new(black_box(p.row) as u32, p.column as u32)),
-        &points
-    );
-    bench!(
-        "point16_to_utf16_offset/big",
-        p,
-        tracked.point_utf16_to_offset_utf16(black_box(p)),
-        &points16
-    );
-    bench!(
-        "point16_to_utf16_offset/zed",
-        p,
-        zed.point_utf16_to_offset_utf16(zed_rope::PointUtf16::new(
-            black_box(p.row) as u32,
-            p.column as u32
-        )),
-        &points16
-    );
-    bench!(
-        "utf16_offset_to_point16/big",
-        p,
-        tracked.offset_utf16_to_point_utf16(Utf16Offset(black_box(p))),
-        &positions16
-    );
-    bench!(
-        "utf16_offset_to_point16/zed_composed",
-        p,
-        zed.offset_to_point_utf16(zed.offset_utf16_to_offset(zed_rope::OffsetUtf16(black_box(p)))),
-        &positions16
     );
     bench!("line_len/big", row, tracked.line_len(black_box(row)), &rows);
     bench!(

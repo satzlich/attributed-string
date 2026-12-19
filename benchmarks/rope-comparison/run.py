@@ -20,9 +20,7 @@ ZED_REV = "3db79f291a3d326ab8589d1aa6a81f87300154bb"
 SAMPLES = 7
 TRACKED = set(
     "newline_count tab_count newline_select tab_select newline_rank tab_rank "
-    "newline_count_in tab_count_in byte_to_point point_to_byte byte_to_point16 "
-    "point16_to_byte point_to_point16 point16_to_point point_to_utf16_offset "
-    "point16_to_utf16_offset utf16_offset_to_point16 line_len".split()
+    "newline_count_in tab_count_in line_len".split()
 )
 UNITS = {
     "mixed": 'fn main() { let x = "café 😀"; }\n\t',

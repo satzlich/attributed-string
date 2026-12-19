@@ -97,9 +97,6 @@ fn disabled_capabilities_are_not_implemented() {
         fn byte_offset_of_newline(&self, _: usize) -> Unavailable {
             Unavailable
         }
-        fn offset_to_point(&self, _: ByteOffset) -> Unavailable {
-            Unavailable
-        }
     }
     impl<T> NoNewline for T {}
     trait NoTab {
@@ -119,7 +116,6 @@ fn disabled_capabilities_are_not_implemented() {
     let _: Unavailable = Basic::from_text("").newline_count_in(ByteOffset(0)..ByteOffset(0));
     let _: Unavailable = Tabs::from_text("").newline_count_in(ByteOffset(0)..ByteOffset(0));
     let _: Unavailable = Basic::from_text("").byte_offset_of_newline(0);
-    let _: Unavailable = Tabs::from_text("").offset_to_point(ByteOffset(0));
     let _: Unavailable = Basic::from_text("").tab_count();
     let _: Unavailable = Lines::from_text("").tab_count();
     let _: Unavailable = Basic::from_text("").tab_count_in(ByteOffset(0)..ByteOffset(0));

@@ -47,15 +47,6 @@ newline_select,byte_offset_of_newline,Rope::point_to_offset next row minus one,a
 tab_select,byte_offset_of_tab,,none,large
 newline_rank,newline_count_in,,none,large
 tab_rank,tab_count_in,,none,large
-byte_to_point,offset_to_point,Rope::offset_to_point,direct,large
-point_to_byte,point_to_offset,Rope::point_to_offset,direct,large
-byte_to_point16,offset_to_point_utf16,Rope::offset_to_point_utf16,direct,large
-point16_to_byte,point_utf16_to_offset,Rope::point_utf16_to_offset,direct,large
-point_to_point16,point_to_point_utf16,Rope::point_to_point_utf16,direct,large
-point16_to_point,point_utf16_to_point,Rope::point_utf16_to_point,direct,large
-point_to_utf16_offset,point_to_offset_utf16,Rope::point_to_offset_utf16,direct,large
-point16_to_utf16_offset,point_utf16_to_offset_utf16,Rope::point_utf16_to_offset_utf16,direct,large
-utf16_offset_to_point16,offset_utf16_to_point_utf16,UTF-16 offset to byte then UTF-16 point,adapter,large
 line_len,line_len,Rope::line_len,direct,large
 grapheme_before,grapheme_boundary_before,,none,large
 grapheme_after,grapheme_boundary_after,,none,large

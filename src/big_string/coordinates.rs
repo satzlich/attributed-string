@@ -80,24 +80,6 @@ offset_type!(
     "An offset measured in Unicode scalar values."
 );
 
-/// A zero-based line and UTF-8 byte column.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Point {
-    /// Zero-based line number.
-    pub row: usize,
-    /// Byte offset from the line start.
-    pub column: usize,
-}
-
-/// A zero-based line and UTF-16 code-unit column.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct PointUtf16 {
-    /// Zero-based line number.
-    pub row: usize,
-    /// UTF-16 code-unit offset from the line start.
-    pub column: usize,
-}
-
 /// A seek target measured in the requested coordinate system.
 struct OffsetPosition<O>(O);
 
