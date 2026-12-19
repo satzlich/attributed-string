@@ -1,9 +1,11 @@
 use sum_tree::{Bias, SumTree};
 use unicode_segmentation::{GraphemeCursor, GraphemeIncomplete};
 
-use super::{Chunk, TextSummary, CHUNK_BYTES, MIN_CHUNK_BYTES};
-use super::coordinates::{self, ByteOffset, TextOffset};
-use super::metrics::{self, Counter, Off};
+use super::coordinates::{ByteOffset, TextOffset};
+use super::metrics::{Counter, Off};
+use super::{CHUNK_BYTES, Chunk, MIN_CHUNK_BYTES, TextSummary};
+#[cfg(test)]
+use super::{coordinates, metrics};
 
 mod edit;
 #[cfg(test)]

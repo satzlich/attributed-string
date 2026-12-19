@@ -1,6 +1,8 @@
 use sum_tree::Item;
 
-use super::{CHUNK_BYTES, Chunk};
+use super::CHUNK_BYTES;
+
+type Chunk = super::Chunk;
 
 /// Bitmaps distinguish scalar starts from extra UTF-16 code units.
 #[test]

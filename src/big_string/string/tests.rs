@@ -1,7 +1,5 @@
 //! Tests for persistent text storage and edits.
 
-use sum_tree::Item;
-
 use super::metrics::On;
 use super::{edit::result_length, *};
 

@@ -2,7 +2,10 @@ use arrayvec::ArrayString;
 use std::marker::PhantomData;
 use sum_tree::Item;
 
-use super::{TextSummary, metrics::{Counter, Off}, pack_byte_high_bits};
+use super::{
+    TextSummary,
+    metrics::{Counter, Off},
+};
 
 /// Maximum byte length of a chunk.
 pub(super) const CHUNK_BYTES: usize = 128;
