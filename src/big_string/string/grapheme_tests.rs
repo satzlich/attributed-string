@@ -1,9 +1,10 @@
 use unicode_segmentation::UnicodeSegmentation;
 
-use super::{
-    BigString,
+use super::super::{
+    coordinates::ByteOffset,
     metrics::{Off, On},
 };
+use super::BigString;
 
 /// Compares chunked grapheme boundaries with segmentation of the complete text.
 #[test]
@@ -37,7 +38,7 @@ fn exact_grapheme_conversions_and_edits() {
 
     let snapshot = text.clone();
     let edited = text.replace(
-        super::coordinates::ByteOffset(1)..super::coordinates::ByteOffset(1),
+        ByteOffset(1)..ByteOffset(1),
         &GraphemeText::from_text("\u{0327}"),
     );
     assert!(snapshot.is_grapheme_boundary(3));

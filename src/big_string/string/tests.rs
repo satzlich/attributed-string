@@ -1,6 +1,6 @@
 //! Tests for persistent text storage and edits.
 
-use super::metrics::On;
+use super::super::{coordinates::Utf16Offset, metrics::On};
 use super::{edit::result_length, *};
 
 type BigString = super::BigString;
@@ -164,8 +164,7 @@ fn short_substrings_preserve_clipping_and_metrics() {
             tree.chunks().next().unwrap().as_ptr(),
             full.chunks().next().unwrap().as_ptr()
         );
-        let typed = tree
-            .substring(super::coordinates::Utf16Offset(125)..super::coordinates::Utf16Offset(129));
+        let typed = tree.substring(Utf16Offset(125)..Utf16Offset(129));
         assert_eq!(
             typed.chunks().flatten().copied().collect::<Vec<_>>(),
             "a😀é".as_bytes()

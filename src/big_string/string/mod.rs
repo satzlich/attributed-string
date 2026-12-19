@@ -4,12 +4,14 @@ use unicode_segmentation::{GraphemeCursor, GraphemeIncomplete};
 use super::coordinates::{ByteOffset, TextOffset};
 use super::metrics::{Counter, Off};
 use super::{CHUNK_BYTES, Chunk, MIN_CHUNK_BYTES, TextSummary};
-#[cfg(test)]
-use super::{coordinates, metrics};
 
+mod coordinates;
 mod edit;
 #[cfg(test)]
 mod grapheme_tests;
+#[cfg(test)]
+mod metric_tests;
+mod metrics;
 mod query;
 #[cfg(test)]
 mod tests;
@@ -19,9 +21,7 @@ mod tests;
 /// [`Off`](super::metrics::Off). Custom [`Counter`] policies may be used, but metric query methods
 /// require the relevant policy to be `On`.
 #[derive(Clone, Debug)]
-pub struct BigString<N: Counter = Off, T: Counter = Off>(
-    pub(in crate::big_string) SumTree<Chunk<N, T>>,
-);
+pub struct BigString<N: Counter = Off, T: Counter = Off>(SumTree<Chunk<N, T>>);
 
 impl<N: Counter, T: Counter> Default for BigString<N, T> {
     fn default() -> Self {

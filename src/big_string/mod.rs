@@ -12,7 +12,6 @@ use chunk::{CHUNK_BYTES, Chunk, MIN_CHUNK_BYTES, pack_byte_high_bits};
 pub use string::BigString;
 pub(crate) use summary::TextSummary;
 
-use coordinates::{ByteOffset, TextOffset};
 use metrics::Counter;
 
 #[cfg(test)]
