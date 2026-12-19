@@ -429,6 +429,63 @@ fn text_queries_match_flat_ranges_and_chunk_boundaries() {
 }
 
 #[test]
+fn ranged_iterators_overlap_at_chunk_edges() {
+    let text = format!(
+        "{}😀{}é{}",
+        "a".repeat(126),
+        "b".repeat(254),
+        "c".repeat(130)
+    );
+    let tree = BigString::<On, On>::from_text(&text);
+    let mut positions = vec![0, text.len()];
+    let mut edge = 0;
+    for chunk in tree.chunks() {
+        edge += chunk.len();
+        positions.extend([edge.saturating_sub(1), edge, (edge + 1).min(text.len())]);
+    }
+    positions.sort_unstable();
+    positions.dedup();
+    for &start in &positions {
+        for &end in positions.iter().filter(|&&end| end >= start) {
+            let mut first = start;
+            while !text.is_char_boundary(first) {
+                first += 1;
+            }
+            let mut last = end;
+            while !text.is_char_boundary(last) {
+                last -= 1;
+            }
+            let expected = &text[first..last.max(first)];
+            let range = ByteOffset(start)..ByteOffset(end);
+            assert_eq!(
+                tree.chunks_in_range(range.clone()).collect::<String>(),
+                expected
+            );
+            assert_eq!(
+                tree.reversed_chunks_in_range(range.clone())
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .rev()
+                    .collect::<String>(),
+                expected
+            );
+            assert_eq!(
+                tree.bytes_in_range(range.clone()).collect::<Vec<_>>(),
+                text.as_bytes()[start..end]
+            );
+            assert_eq!(
+                tree.reversed_bytes_in_range(range).collect::<Vec<_>>(),
+                text.as_bytes()[start..end]
+                    .iter()
+                    .rev()
+                    .copied()
+                    .collect::<Vec<_>>()
+            );
+        }
+    }
+}
+
+#[test]
 fn ranged_iterators_preserve_mixed_metric_policies() {
     fn check<N: attributed_string::Counter, T: attributed_string::Counter>() {
         let text = format!("{}😀{}🚀", "a".repeat(126), "b".repeat(130));

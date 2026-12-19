@@ -248,9 +248,8 @@ impl<'a, N: Counter, T: Counter> RangeChunks<'a, N, T> {
         let chunk = self.cursor.item()?;
         let start = self.cursor.start().0;
         let end = start + chunk.text.len();
-        if start >= self.range.end || end <= self.range.start {
-            return None;
-        }
+        // A positioned cursor overlaps the nonempty remaining range.
+        debug_assert!(start < self.range.end && end > self.range.start);
         let local = self.range.start.saturating_sub(start)..self.range.end.min(end) - start;
         if self.reverse {
             self.range.end = start.max(self.range.start);
