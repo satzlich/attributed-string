@@ -46,6 +46,10 @@ fn run<N: Counter, T: Counter>() {
     for (name, text) in fixtures {
         let big = BigString::<N, T>::from_text(&text);
         let zed = Zed::from(text.as_str());
+        let same_big = big.clone();
+        let same_zed = zed.clone();
+        let distinct_big = BigString::<N, T>::from_text(&text);
+        let distinct_zed = Zed::from(text.as_str());
         let replacement = BigString::<N, T>::from_text("X");
         let end = text.len();
         let expected = format!("{text}X");
@@ -80,6 +84,12 @@ fn run<N: Counter, T: Counter>() {
         let mut edited = zed.clone();
         edited.replace(end..end, "X");
         assert_eq!(edited.chunks().collect::<String>(), expected);
+        assert!(big == same_big && big == distinct_big);
+        assert!(
+            zed.chunks()
+                .flat_map(str::bytes)
+                .eq(distinct_zed.chunks().flat_map(str::bytes))
+        );
         if common::check_only() {
             continue;
         }
@@ -120,6 +130,26 @@ fn run<N: Counter, T: Counter>() {
                 );
             }
         });
+        for (case, other_big, other_zed) in [
+            ("equal_snapshot", &same_big, &same_zed),
+            ("equal_distinct", &distinct_big, &distinct_zed),
+        ] {
+            time(name, &format!("{case}/big"), || {
+                for _ in 0..N {
+                    black_box(black_box(&big) == black_box(other_big));
+                }
+            });
+            time(name, &format!("{case}/zed_composed"), || {
+                for _ in 0..N {
+                    black_box(
+                        black_box(&zed)
+                            .chunks()
+                            .flat_map(str::bytes)
+                            .eq(black_box(other_zed).chunks().flat_map(str::bytes)),
+                    );
+                }
+            });
+        }
         time(name, "insert/big", || {
             for _ in 0..N {
                 black_box(big.insert(ByteOffset(black_box(end)), &replacement));

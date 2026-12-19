@@ -303,8 +303,30 @@ impl<N: Counter, T: Counter> BigString<N, T> {
 
 impl<N: Counter, T: Counter> PartialEq for BigString<N, T> {
     fn eq(&self, other: &Self) -> bool {
-        self.summary().bytes == other.summary().bytes
-            && self.chunks().flatten().eq(other.chunks().flatten())
+        if self.summary().bytes != other.summary().bytes {
+            return false;
+        }
+        let mut other_chunks = other.chunks();
+        let mut other_chunk: &[u8] = &[];
+        for mut chunk in self.chunks() {
+            while !chunk.is_empty() {
+                if other_chunk.is_empty() {
+                    let Some(next) = other_chunks.next() else {
+                        return false;
+                    };
+                    other_chunk = next;
+                }
+                let len = chunk.len().min(other_chunk.len());
+                if !std::ptr::eq(chunk.as_ptr(), other_chunk.as_ptr())
+                    && chunk[..len] != other_chunk[..len]
+                {
+                    return false;
+                }
+                chunk = &chunk[len..];
+                other_chunk = &other_chunk[len..];
+            }
+        }
+        other_chunk.is_empty() && other_chunks.all(|chunk| chunk.is_empty())
     }
 }
 

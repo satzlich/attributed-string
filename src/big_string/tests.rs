@@ -42,6 +42,60 @@ fn equality_ignores_chunk_boundaries() {
     assert_ne!(split, BigString::from_text("a😀"));
 }
 
+#[test]
+fn equality_compares_overlapping_chunk_fragments() {
+    let text = "a😀bé🚀z";
+    let boundaries: Vec<_> = text
+        .char_indices()
+        .map(|(index, _)| index)
+        .chain([text.len()])
+        .collect();
+    let build = |text: &str, split: usize| {
+        BigString(SumTree::from_iter(
+            [
+                Chunk::new(&text.as_bytes()[..split]),
+                Chunk::new(&text.as_bytes()[split..]),
+            ],
+            (),
+        ))
+    };
+    for &left_split in &boundaries {
+        for &right_split in &boundaries {
+            let left = build(text, left_split);
+            let right = build(text, right_split);
+            assert_eq!(left, right);
+            assert_eq!(right, left);
+            for different in ["b😀bé🚀z", "a😀bé🚀x", "a😀cé🚀z"] {
+                assert_ne!(left, build(different, right_split));
+            }
+        }
+    }
+    assert_eq!(BigString::default(), BigString::from_text(""));
+}
+
+#[test]
+fn equality_handles_shared_and_edited_snapshots_for_all_policies() {
+    fn check<N: Counter, T: Counter>() {
+        let text = format!("{}😀{}", "a".repeat(300), "b".repeat(300));
+        let original = super::BigString::<N, T>::from_text(&text);
+        let snapshot = original.clone();
+        let edited = original.replace(
+            ByteOffset(300)..ByteOffset(304),
+            &super::BigString::from_text("🚀"),
+        );
+        let expected = super::BigString::from_text(&text.replace('😀', "🚀"));
+        assert_eq!(original, snapshot);
+        assert_eq!(edited, expected);
+        assert_eq!(expected, edited);
+        assert_ne!(original, edited);
+        assert_ne!(edited, original);
+    }
+    check::<Off, Off>();
+    check::<Off, On>();
+    check::<On, Off>();
+    check::<On, On>();
+}
+
 /// Bitmaps distinguish scalar starts from extra UTF-16 code units.
 #[test]
 fn chunk_bitmaps_index_unicode_scalars() {

@@ -9,6 +9,27 @@ mod common;
 const N: usize = 512;
 use common::time_ops as time;
 
+fn different_char(ch: char) -> char {
+    let first = match ch.len_utf8() {
+        1 => 'x',
+        2 => 'é',
+        3 => '日',
+        4 => '😀',
+        _ => unreachable!(),
+    };
+    if ch == first {
+        match ch.len_utf8() {
+            1 => 'y',
+            2 => 'ø',
+            3 => '漢',
+            4 => '🚀',
+            _ => unreachable!(),
+        }
+    } else {
+        first
+    }
+}
+
 fn main() {
     if std::env::var_os("BENCH_OFF").is_some() {
         run::<Off, Off>();
@@ -112,12 +133,54 @@ fn run<N: Counter, T: Counter>() {
     let mut z = zed.clone();
     z.append(zed_tail.clone());
     assert_eq!(z.chunks().collect::<String>(), expected);
-    assert!(big == big.clone());
-    assert!(
-        zed.chunks()
-            .flat_map(str::bytes)
-            .eq(zed.clone().chunks().flat_map(str::bytes))
+    let same_big = big.clone();
+    let same_zed = zed.clone();
+    let distinct_big = BigString::<N, T>::from_text(&text);
+    let distinct_zed = Zed::from(text.as_str());
+    let mut split = 64;
+    while !text.is_char_boundary(split) {
+        split += 1;
+    }
+    let segmented_big =
+        BigString::<N, T>::from_text(&text[..split]).concat(&BigString::from_text(&text[split..]));
+    let mut segmented_zed = Zed::from(&text[..split]);
+    segmented_zed.append(Zed::from(&text[split..]));
+    assert_ne!(
+        big.chunks().next().unwrap().len(),
+        segmented_big.chunks().next().unwrap().len()
     );
+    let different_at = |index: usize, ch: char| {
+        let mut result = text.clone();
+        result.replace_range(
+            index..index + ch.len_utf8(),
+            &different_char(ch).to_string(),
+        );
+        result
+    };
+    let first = text.char_indices().next().unwrap();
+    let last = text.char_indices().next_back().unwrap();
+    let first_difference = different_at(first.0, first.1);
+    let last_difference = different_at(last.0, last.1);
+    let first_big = BigString::<N, T>::from_text(&first_difference);
+    let first_zed = Zed::from(first_difference.as_str());
+    let last_big = BigString::<N, T>::from_text(&last_difference);
+    let last_zed = Zed::from(last_difference.as_str());
+    let comparisons = [
+        ("equal_snapshot", &same_big, &same_zed, true),
+        ("equal_distinct", &distinct_big, &distinct_zed, true),
+        ("equal_segmented", &segmented_big, &segmented_zed, true),
+        ("unequal_first", &first_big, &first_zed, false),
+        ("unequal_last", &last_big, &last_zed, false),
+    ];
+    for (_, other_big, other_zed, expected) in &comparisons {
+        assert_eq!(&big == *other_big, *expected);
+        assert_eq!(
+            zed.chunks()
+                .flat_map(str::bytes)
+                .eq(other_zed.chunks().flat_map(str::bytes)),
+            *expected
+        );
+    }
 
     if common::check_only() {
         return;
@@ -149,23 +212,24 @@ fn run<N: Counter, T: Counter>() {
             black_box(black_box(&zed).clone());
         }
     });
-    let same_big = big.clone();
-    let same_zed = zed.clone();
-    time("equal_snapshot/big", 16, || {
-        for _ in 0..16 {
-            black_box(black_box(&big) == black_box(&same_big));
-        }
-    });
-    time("equal_snapshot/zed_composed", 16, || {
-        for _ in 0..16 {
-            black_box(
-                black_box(&zed)
-                    .chunks()
-                    .flat_map(str::bytes)
-                    .eq(black_box(&same_zed).chunks().flat_map(str::bytes)),
-            );
-        }
-    });
+    for (name, other_big, other_zed, _) in comparisons {
+        let iterations = if name == "unequal_first" { 4096 } else { 16 };
+        time(&format!("{name}/big"), iterations, || {
+            for _ in 0..iterations {
+                black_box(black_box(&big) == black_box(other_big));
+            }
+        });
+        time(&format!("{name}/zed_composed"), iterations, || {
+            for _ in 0..iterations {
+                black_box(
+                    black_box(&zed)
+                        .chunks()
+                        .flat_map(str::bytes)
+                        .eq(black_box(other_zed).chunks().flat_map(str::bytes)),
+                );
+            }
+        });
+    }
     for (width, ranges) in [(16, &ranges16), (512, &ranges512)] {
         time(&format!("substring_{width}/big"), N, || {
             for &(p, end) in ranges {

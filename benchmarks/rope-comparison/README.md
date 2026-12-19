@@ -57,6 +57,8 @@ runner uses a native target in its own ignored `target` directory.
   generator, seed, corpus hashes and sizes. Repeated-unit inputs are
   regenerated from the runner; edge fixtures are defined in the edge binary.
 * The suite records Off/Off separately and tests all four metric policies.
+  Equality includes shared snapshots, independently constructed and differently
+  segmented equal strings, and early and late mismatches.
   Small, empty, newline-free, trailing-newline, CRLF and chunk-seam fixtures
   also receive selected construction, substring, character-iteration and edit
   timings. Invalid inputs and clipping are covered by library tests rather
