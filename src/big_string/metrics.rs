@@ -123,6 +123,32 @@ impl<N: Counter, T: Counter> BigString<N, T> {
         count(start) + (bitmap(chunk) & low_bits(local)).count_ones() as usize
     }
 
+    /// Counts a tracked byte in a previously validated half-open byte range.
+    fn count_in_range(
+        &self,
+        range: Range<usize>,
+        count: impl Fn(TextSummary<N, T>) -> usize,
+        bitmap: impl Fn(&Chunk<N, T>) -> u128,
+    ) -> usize {
+        if range.is_empty() {
+            return 0;
+        }
+
+        let (start_summary, _, start_chunk) =
+            self.0
+                .find::<TextSummary<N, T>, _>((), &BytePosition(range.start), Bias::Right);
+        let start_chunk = start_chunk.expect("nonempty range starts in a chunk");
+        let start_local = range.start - start_summary.bytes;
+        if range.end <= start_summary.bytes + start_chunk.text.len() {
+            let mask = low_bits(range.end - start_summary.bytes) & !low_bits(start_local);
+            return (bitmap(start_chunk) & mask).count_ones() as usize;
+        }
+
+        let before = count(start_summary)
+            + (bitmap(start_chunk) & low_bits(start_local)).count_ones() as usize;
+        self.count_prefix(range.end, &count, &bitmap) - before
+    }
+
     /// Selects an occurrence using summary counts and chunk bitmaps.
     fn select_metric(
         &self,
@@ -150,8 +176,7 @@ impl<T: Counter> BigString<On, T> {
         let range = self.convert_range::<O, ByteOffset>(range);
         let count = |summary: TextSummary<On, T>| summary.newlines;
         let bitmap = |chunk: &Chunk<On, T>| chunk.newline_bitmap;
-        self.count_prefix(range.end.0, count, bitmap)
-            - self.count_prefix(range.start.0, count, bitmap)
+        self.count_in_range(range.start.0..range.end.0, count, bitmap)
     }
 
     /// Returns the byte offset of the zero-based newline occurrence.
@@ -211,8 +236,7 @@ impl<N: Counter> BigString<N, On> {
         let range = self.convert_range::<O, ByteOffset>(range);
         let count = |summary: TextSummary<N, On>| summary.tabs;
         let bitmap = |chunk: &Chunk<N, On>| chunk.tab_bitmap;
-        self.count_prefix(range.end.0, count, bitmap)
-            - self.count_prefix(range.start.0, count, bitmap)
+        self.count_in_range(range.start.0..range.end.0, count, bitmap)
     }
 
     /// Returns the byte offset of the zero-based tab occurrence.

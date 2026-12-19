@@ -68,6 +68,7 @@ range_utf16_to_utf8,convert_range,two Rope::offset_utf16_to_offset calls,adapter
 range_utf8_to_utf32,convert_range,,none,large
 range_utf32_to_utf8,convert_range,,none,large
 newline_count_in,newline_count_in,difference of Rope::offset_to_point rows,adapter,large
+newline_count_in_short,newline_count_in,difference of Rope::offset_to_point rows,adapter,large
 tab_count_in,tab_count_in,scan Rope::bytes_in_range,adapter,large
 chunks_short,chunks_in_range,Rope::chunks_in_range,direct,large
 reverse_chunks_short,reversed_chunks_in_range,Rope::reversed_chunks_in_range,direct,large

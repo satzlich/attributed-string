@@ -59,6 +59,7 @@ runner uses a native target in its own ignored `target` directory.
 * The suite records Off/Off separately and tests all four metric policies.
   Equality includes shared snapshots, independently constructed and differently
   segmented equal strings, and early and late mismatches.
+  Metric range counts include 16-byte and 512-byte workloads.
   Small, empty, newline-free, trailing-newline, CRLF and chunk-seam fixtures
   also receive selected construction, substring, character-iteration and edit
   timings. Invalid inputs and clipping are covered by library tests rather

@@ -29,6 +29,7 @@ fn is_tracked_case(name: &str) -> bool {
             | "newline_rank"
             | "tab_rank"
             | "newline_count_in"
+            | "newline_count_in_short"
             | "tab_count_in"
             | "line_len"
     )
@@ -804,6 +805,12 @@ fn run<N: Counter, T: Counter>() {
     bench_ranges!("newline_count_in/big", &long, |a, b| tracked
         .newline_count_in(ByteOffset(a)..ByteOffset(b)));
     bench_ranges!("newline_count_in/zed_composed", &long, |a, b| zed
+        .offset_to_point(b)
+        .row
+        - zed.offset_to_point(a).row);
+    bench_ranges!("newline_count_in_short/big", &short, |a, b| tracked
+        .newline_count_in(ByteOffset(a)..ByteOffset(b)));
+    bench_ranges!("newline_count_in_short/zed_composed", &short, |a, b| zed
         .offset_to_point(b)
         .row
         - zed.offset_to_point(a).row);
