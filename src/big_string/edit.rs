@@ -26,7 +26,41 @@ impl<N: Counter, T: Counter> BigString<N, T> {
     /// Panics if the range is reversed or out of bounds.
     pub fn substring<O: TextOffset>(&self, range: Range<O>) -> Self {
         let range = self.convert_range::<O, ByteOffset>(range);
-        self.slice_validated(self.clip_text_range(range.start.0..range.end.0))
+        let range = range.start.0..range.end.0;
+        let text_len = self.len_bytes();
+        if range.start == 0 && range.end == text_len {
+            return if range.is_empty() {
+                Self::default()
+            } else {
+                self.clone()
+            };
+        }
+        if range.len() <= CHUNK_BYTES && range.start < text_len {
+            let (start, end, chunk) =
+                self.0
+                    .find::<TextSummary<N, T>, _>((), &BytePosition(range.start), Bias::Right);
+            let chunk = chunk.expect("in-bounds offset must have a chunk");
+            // Complete chunks remain on the sharing-preserving slice path.
+            if range.end <= end.bytes && (range.start != start.bytes || range.end != end.bytes) {
+                let first = Self::report_char_boundaries(
+                    range.start,
+                    Self::chunk_char_boundaries(chunk, start.bytes, range.start),
+                )
+                .1;
+                let last = Self::report_char_boundaries(
+                    range.end,
+                    Self::chunk_char_boundaries(chunk, start.bytes, range.end),
+                )
+                .0
+                .max(first);
+                if first == last {
+                    return Self::default();
+                }
+                let text = &chunk.text[first - start.bytes..last - start.bytes];
+                return Self(SumTree::from_item(Chunk::from_str(text), ()));
+            }
+        }
+        self.slice_validated(self.clip_text_range(range))
     }
 
     /// Returns a new string with the half-open range replaced, logging via `log` and clipping

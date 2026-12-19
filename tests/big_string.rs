@@ -96,6 +96,12 @@ fn clipping_reports_character_interior_offsets() {
     text.substring(ByteOffset(2)..ByteOffset(2));
     assert_eq!(REPORTED.get(), 2);
     REPORTED.set(0);
+    text.substring(ByteOffset(2)..ByteOffset(4));
+    assert_eq!(REPORTED.get(), 1);
+    REPORTED.set(0);
+    text.substring(ByteOffset(1)..ByteOffset(2));
+    assert_eq!(REPORTED.get(), 1);
+    REPORTED.set(0);
     let _ = text.chunks_in_range(ByteOffset(2)..ByteOffset(4));
     assert_eq!(REPORTED.get(), 1);
     REPORTED.set(0);

@@ -185,6 +185,79 @@ fn slicing_and_replacement_match_flat_text() {
     assert_matches(&tree, &text);
 }
 
+#[test]
+fn short_substrings_preserve_clipping_and_metrics() {
+    fn check<N: Counter, T: Counter>() {
+        let text = format!("{}😀é\n\t{}🚀end", "a".repeat(126), "b".repeat(130));
+        let tree = super::BigString::<N, T>::from_text(&text);
+        let mut positions = vec![
+            0,
+            1,
+            125,
+            126,
+            127,
+            128,
+            129,
+            130,
+            131,
+            132,
+            133,
+            134,
+            135,
+            250,
+            260,
+            text.len(),
+        ];
+        let mut seam = 0;
+        for chunk in tree.chunks() {
+            seam += chunk.len();
+            positions.extend([seam.saturating_sub(1), seam]);
+            if seam < text.len() {
+                positions.push(seam + 1);
+            }
+        }
+        positions.sort_unstable();
+        positions.dedup();
+        for &start in &positions {
+            for &end in positions.iter().filter(|&&end| end >= start) {
+                let mut first = start;
+                let mut last = end;
+                while !text.is_char_boundary(first) {
+                    first += 1;
+                }
+                while !text.is_char_boundary(last) {
+                    last -= 1;
+                }
+                let expected = &text[first..last.max(first)];
+                let slice = tree.substring(ByteOffset(start)..ByteOffset(end));
+                assert_eq!(
+                    slice.chunks().flatten().copied().collect::<Vec<_>>(),
+                    expected.as_bytes()
+                );
+                assert_eq!(
+                    slice.summary(),
+                    super::BigString::<N, T>::from_text(expected).summary()
+                );
+            }
+        }
+        let full = tree.substring(ByteOffset(0)..ByteOffset(text.len()));
+        assert_eq!(
+            tree.chunks().next().unwrap().as_ptr(),
+            full.chunks().next().unwrap().as_ptr()
+        );
+        let typed = tree
+            .substring(super::coordinates::Utf16Offset(125)..super::coordinates::Utf16Offset(129));
+        assert_eq!(
+            typed.chunks().flatten().copied().collect::<Vec<_>>(),
+            "a😀é".as_bytes()
+        );
+    }
+    check::<Off, Off>();
+    check::<Off, On>();
+    check::<On, Off>();
+    check::<On, On>();
+}
+
 /// Invalid ranges fail debug assertions, and overflow is always rejected.
 #[test]
 fn rejects_overflow() {
