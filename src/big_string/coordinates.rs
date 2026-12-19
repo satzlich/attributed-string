@@ -1,7 +1,7 @@
 //! Typed coordinates and UTF-8 coordinate conversions.
 //! Offsets are relative to a particular text revision.
 
-use std::{cmp::Ordering, ops::Range};
+use std::{cmp::Ordering, marker::PhantomData, ops::Range};
 use sum_tree::{Bias, Dimension, SeekTarget};
 
 use super::{BigString, Counter, TextSummary};
@@ -86,14 +86,39 @@ impl<'a, N: Counter, T: Counter> Dimension<'a, TextSummary<N, T>> for ByteOffset
     }
 }
 
+/// Tracks only the source and destination dimensions while seeking an offset.
+#[derive(Clone)]
+struct OffsetDimension<S: TextOffset, D: TextOffset> {
+    source: usize,
+    destination: usize,
+    units: PhantomData<(S, D)>,
+}
+
+impl<'a, S: TextOffset, D: TextOffset, N: Counter, T: Counter> Dimension<'a, TextSummary<N, T>>
+    for OffsetDimension<S, D>
+{
+    fn zero(_: ()) -> Self {
+        Self {
+            source: 0,
+            destination: 0,
+            units: PhantomData,
+        }
+    }
+
+    fn add_summary(&mut self, summary: &'a TextSummary<N, T>, _: ()) {
+        self.source += S::UNIT.measure(*summary);
+        self.destination += D::UNIT.measure(*summary);
+    }
+}
+
 /// A seek target measured in the requested coordinate system.
 struct OffsetPosition<O>(O);
 
-impl<'a, O: TextOffset, N: Counter, T: Counter> SeekTarget<'a, TextSummary<N, T>, TextSummary<N, T>>
-    for OffsetPosition<O>
+impl<'a, S: TextOffset, D: TextOffset, N: Counter, T: Counter>
+    SeekTarget<'a, TextSummary<N, T>, OffsetDimension<S, D>> for OffsetPosition<S>
 {
-    fn cmp(&self, location: &TextSummary<N, T>, _: ()) -> Ordering {
-        self.0.value().cmp(&O::UNIT.measure(*location))
+    fn cmp(&self, location: &OffsetDimension<S, D>, _: ()) -> Ordering {
+        self.0.value().cmp(&location.source)
     }
 }
 
@@ -114,9 +139,9 @@ impl<N: Counter, T: Counter> BigString<N, T> {
 
         let (start, _, chunk) =
             self.0
-                .find::<TextSummary<N, T>, _>((), &OffsetPosition(offset), Bias::Right);
+                .find::<OffsetDimension<S, D>, _>((), &OffsetPosition(offset), Bias::Right);
         let chunk = chunk.expect("in-bounds offset must have a chunk");
-        let local = position - S::UNIT.measure(start);
+        let local = position - start.source;
         let mut byte = match S::UNIT {
             OffsetUnit::Bytes => local,
             OffsetUnit::Utf16 => select_bit(chunk.utf16_units, local),
@@ -131,9 +156,13 @@ impl<N: Counter, T: Counter> BigString<N, T> {
             u128::MAX >> (128 - byte)
         };
         let value = match D::UNIT {
-            OffsetUnit::Bytes => start.bytes + byte,
-            OffsetUnit::Utf16 => start.utf16 + (chunk.utf16_units & mask).count_ones() as usize,
-            OffsetUnit::Utf32 => start.scalars + (chunk.scalar_starts & mask).count_ones() as usize,
+            OffsetUnit::Bytes => start.destination + byte,
+            OffsetUnit::Utf16 => {
+                start.destination + (chunk.utf16_units & mask).count_ones() as usize
+            }
+            OffsetUnit::Utf32 => {
+                start.destination + (chunk.scalar_starts & mask).count_ones() as usize
+            }
         };
         D::new(value)
     }
