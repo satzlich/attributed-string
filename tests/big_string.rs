@@ -239,6 +239,42 @@ fn prefix_and_suffix_queries_cross_chunks() {
 }
 
 #[test]
+fn suffix_matching_handles_all_metric_policies() {
+    let text = format!(
+        "{}😀{}é{}",
+        "a".repeat(127),
+        "β".repeat(135),
+        "z".repeat(140)
+    );
+    macro_rules! check {
+        ($newlines:ty, $tabs:ty) => {{
+            let tree = BigString::<$newlines, $tabs>::from_text(&text);
+            assert!(tree.ends_with(""));
+            for (start, _) in text.char_indices() {
+                let suffix = &text[start..];
+                assert!(tree.ends_with(suffix));
+                assert!(!tree.ends_with(&format!("\0{suffix}")));
+            }
+            let updated = tree.replace(
+                ByteOffset(127)..ByteOffset(131),
+                &BigString::from_text("x😀"),
+            );
+            let updated_text = format!("{}x😀{}", &text[..127], &text[131..]);
+            for (start, _) in updated_text.char_indices() {
+                let suffix = &updated_text[start..];
+                assert!(updated.ends_with(suffix));
+                assert!(!updated.ends_with(&format!("\0{suffix}")));
+            }
+            assert!(tree.ends_with(&text));
+        }};
+    }
+    check!(Off, Off);
+    check!(Off, On);
+    check!(On, Off);
+    check!(On, On);
+}
+
+#[test]
 fn copied_text_clips_unicode_across_many_chunks() {
     let text = format!(
         "{}😀{}é{}",

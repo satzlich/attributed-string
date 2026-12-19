@@ -149,8 +149,17 @@ impl<N: Counter, T: Counter> BigString<N, T> {
 
     /// Returns whether the text ends with the given string.
     pub fn ends_with(&self, pattern: &str) -> bool {
+        if pattern.is_empty() {
+            return true;
+        }
+        if pattern.len() > self.len_bytes() {
+            return false;
+        }
         let mut remaining = pattern.as_bytes();
-        for chunk in RangeChunks::new(self, 0..self.len_bytes(), true) {
+        let mut cursor = self.0.cursor::<()>(());
+        cursor.prev();
+        while let Some(item) = cursor.item() {
+            let chunk = item.text.as_bytes();
             let len = remaining.len().min(chunk.len());
             if chunk[chunk.len() - len..] != remaining[remaining.len() - len..] {
                 return false;
@@ -159,8 +168,9 @@ impl<N: Counter, T: Counter> BigString<N, T> {
             if remaining.is_empty() {
                 return true;
             }
+            cursor.prev();
         }
-        remaining.is_empty()
+        false
     }
 
     /// Converts and clips a typed range before traversing its chunks.
