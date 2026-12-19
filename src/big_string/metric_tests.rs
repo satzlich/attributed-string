@@ -21,7 +21,7 @@ fn assert_counts(tree: &Both, text: &str) {
     for chunk in tree.0.iter() {
         let mut newlines = 0u128;
         let mut tabs = 0u128;
-        for (index, &byte) in chunk.text.iter().enumerate() {
+        for (index, &byte) in chunk.text.as_bytes().iter().enumerate() {
             if byte == b'\n' {
                 newlines |= 1u128 << index;
             } else if byte == b'\t' {
@@ -94,6 +94,12 @@ fn disabled_capabilities_are_not_implemented() {
         fn newline_count_in<O: TextOffset>(&self, _: Range<O>) -> Unavailable {
             Unavailable
         }
+        fn byte_offset_of_newline(&self, _: usize) -> Unavailable {
+            Unavailable
+        }
+        fn offset_to_point(&self, _: ByteOffset) -> Unavailable {
+            Unavailable
+        }
     }
     impl<T> NoNewline for T {}
     trait NoTab {
@@ -103,16 +109,22 @@ fn disabled_capabilities_are_not_implemented() {
         fn tab_count_in<O: TextOffset>(&self, _: Range<O>) -> Unavailable {
             Unavailable
         }
+        fn byte_offset_of_tab(&self, _: usize) -> Unavailable {
+            Unavailable
+        }
     }
     impl<T> NoTab for T {}
     let _: Unavailable = Basic::from_text("").newline_count();
     let _: Unavailable = Tabs::from_text("").newline_count();
     let _: Unavailable = Basic::from_text("").newline_count_in(ByteOffset(0)..ByteOffset(0));
     let _: Unavailable = Tabs::from_text("").newline_count_in(ByteOffset(0)..ByteOffset(0));
+    let _: Unavailable = Basic::from_text("").byte_offset_of_newline(0);
+    let _: Unavailable = Tabs::from_text("").offset_to_point(ByteOffset(0));
     let _: Unavailable = Basic::from_text("").tab_count();
     let _: Unavailable = Lines::from_text("").tab_count();
     let _: Unavailable = Basic::from_text("").tab_count_in(ByteOffset(0)..ByteOffset(0));
     let _: Unavailable = Lines::from_text("").tab_count_in(ByteOffset(0)..ByteOffset(0));
+    let _: Unavailable = Lines::from_text("").byte_offset_of_tab(0);
 }
 
 /// Disabled counters and bitmaps occupy no summary or chunk storage.

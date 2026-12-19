@@ -1,6 +1,6 @@
 //! Persistent UTF-8 text storage with aggregate lengths.
 
-use arrayvec::ArrayVec;
+use arrayvec::ArrayString;
 use std::marker::PhantomData;
 use sum_tree::{Bias, ContextLessSummary, Item, SumTree};
 use unicode_segmentation::{GraphemeCursor, GraphemeIncomplete};
@@ -8,6 +8,7 @@ use unicode_segmentation::{GraphemeCursor, GraphemeIncomplete};
 pub(crate) mod coordinates;
 mod edit;
 pub(crate) mod metrics;
+mod query;
 
 use coordinates::{ByteOffset, TextOffset};
 use edit::BytePosition;
@@ -53,11 +54,11 @@ impl<N: Counter, T: Counter> ContextLessSummary for TextSummary<N, T> {
     }
 }
 
-/// An inline byte chunk indexed by byte-position bitmaps.
+/// An inline UTF-8 chunk indexed by byte-position bitmaps.
 #[derive(Clone, Debug)]
 pub(crate) struct Chunk<N: Counter = Off, T: Counter = Off> {
-    /// Raw bytes, bounded by `CHUNK_BYTES`.
-    text: ArrayVec<u8, CHUNK_BYTES>,
+    /// Valid UTF-8, bounded by `CHUNK_BYTES`.
+    text: ArrayString<CHUNK_BYTES>,
     /// Set at the first byte of each UTF-8 character.
     scalar_starts: u128,
     /// Set at each scalar start and one byte later for supplementary scalars.
@@ -79,7 +80,7 @@ impl<N: Counter, T: Counter> Chunk<N, T> {
     /// Builds a chunk from already validated UTF-8.
     fn from_str(text: &str) -> Self {
         let bytes = text.as_bytes();
-        let text = ArrayVec::try_from(bytes).expect("chunk exceeds byte capacity");
+        let text = ArrayString::try_from(text).expect("chunk exceeds byte capacity");
         let mut scalar_starts = 0u128;
         let mut surrogate_units = 0u128;
         let mut blocks = bytes.chunks_exact(8);
@@ -104,8 +105,8 @@ impl<N: Counter, T: Counter> Chunk<N, T> {
             }
         }
         let utf16_units = scalar_starts | surrogate_units;
-        let newline_bitmap = N::bitmap(&text, b'\n');
-        let tab_bitmap = T::bitmap(&text, b'\t');
+        let newline_bitmap = N::bitmap(bytes, b'\n');
+        let tab_bitmap = T::bitmap(bytes, b'\t');
         Self {
             text,
             scalar_starts,
@@ -168,7 +169,7 @@ impl<N: Counter, T: Counter> BigString<N, T> {
 
     /// Iterates over individually valid UTF-8 byte chunks without flattening the tree.
     pub fn chunks(&self) -> impl Iterator<Item = &[u8]> {
-        self.0.iter().map(|chunk| chunk.text.as_slice())
+        self.0.iter().map(|chunk| chunk.text.as_bytes())
     }
 
     /// Returns the number of stored bytes.
@@ -192,31 +193,24 @@ impl<N: Counter, T: Counter> BigString<N, T> {
     }
 
     /// Returns a chunk containing a byte position and that chunk's absolute start.
-    fn chunk_at(&self, position: usize) -> (usize, String) {
-        let mut cursor = self.0.cursor::<TextSummary<N, T>>(());
-        cursor.seek(&BytePosition(position), Bias::Right);
-        let (start, chunk) = match cursor.item() {
-            Some(chunk) => (*cursor.start(), chunk),
-            None => return (position, String::new()),
-        };
-        (
-            start.bytes,
-            std::str::from_utf8(&chunk.text)
-                .expect("valid UTF-8 chunk")
-                .to_owned(),
-        )
+    fn chunk_at(&self, position: usize) -> (usize, &str) {
+        let (start, _, chunk) =
+            self.0
+                .find::<TextSummary<N, T>, _>((), &BytePosition(position), Bias::Right);
+        match chunk {
+            Some(chunk) => (start.bytes, chunk.text.as_str()),
+            None => (position, ""),
+        }
     }
 
     /// Returns a chunk ending at a byte position and that chunk's absolute start.
-    fn chunk_ending_at(&self, position: usize) -> (usize, String) {
-        let mut cursor = self.0.cursor::<TextSummary<N, T>>(());
-        cursor.seek(&BytePosition(position), Bias::Left);
-        let chunk = cursor.item().expect("byte position in range");
+    fn chunk_ending_at(&self, position: usize) -> (usize, &str) {
+        let (start, _, chunk) =
+            self.0
+                .find::<TextSummary<N, T>, _>((), &BytePosition(position), Bias::Left);
         (
-            cursor.start().bytes,
-            std::str::from_utf8(&chunk.text)
-                .expect("valid UTF-8 chunk")
-                .to_owned(),
+            start.bytes,
+            chunk.expect("byte position in range").text.as_str(),
         )
     }
 
@@ -231,11 +225,11 @@ impl<N: Counter, T: Counter> BigString<N, T> {
         let (chunk_start, chunk) = self.chunk_at(position);
         let mut cursor = GraphemeCursor::new(position, self.summary().bytes, true);
         loop {
-            match cursor.is_boundary(&chunk, chunk_start) {
+            match cursor.is_boundary(chunk, chunk_start) {
                 Ok(boundary) => return boundary,
                 Err(GraphemeIncomplete::PreContext(end)) => {
                     let (context_start, context) = self.chunk_ending_at(end);
-                    cursor.provide_context(&context, context_start);
+                    cursor.provide_context(context, context_start);
                 }
                 Err(GraphemeIncomplete::InvalidOffset) => {
                     unreachable!("the containing chunk must contain the cursor")
@@ -258,11 +252,11 @@ impl<N: Counter, T: Counter> BigString<N, T> {
         let (mut chunk_start, mut chunk) = self.chunk_at(position);
         let mut cursor = GraphemeCursor::new(position, self.summary().bytes, true);
         loop {
-            match cursor.next_boundary(&chunk, chunk_start) {
+            match cursor.next_boundary(chunk, chunk_start) {
                 Ok(boundary) => return boundary,
                 Err(GraphemeIncomplete::PreContext(end)) => {
                     let (context_start, context) = self.chunk_ending_at(end);
-                    cursor.provide_context(&context, context_start);
+                    cursor.provide_context(context, context_start);
                 }
                 Err(GraphemeIncomplete::NextChunk) => {
                     let (next_start, next_chunk) = self.chunk_at(cursor.cur_cursor());
@@ -287,11 +281,11 @@ impl<N: Counter, T: Counter> BigString<N, T> {
         let (mut chunk_start, mut chunk) = self.chunk_ending_at(position);
         let mut cursor = GraphemeCursor::new(position, self.summary().bytes, true);
         loop {
-            match cursor.prev_boundary(&chunk, chunk_start) {
+            match cursor.prev_boundary(chunk, chunk_start) {
                 Ok(boundary) => return boundary,
                 Err(GraphemeIncomplete::PreContext(end)) => {
                     let (context_start, context) = self.chunk_ending_at(end);
-                    cursor.provide_context(&context, context_start);
+                    cursor.provide_context(context, context_start);
                 }
                 Err(GraphemeIncomplete::PrevChunk) => {
                     let (previous_start, previous_chunk) =

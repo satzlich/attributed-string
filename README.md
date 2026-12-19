@@ -9,11 +9,12 @@ the original unchanged. Typed offsets select byte, UTF-8, UTF-16, or UTF-32
 coordinates. Newline and tab tracking are independently enabled using `On`:
 
 ```rust
-use attributed_string::{BigString, ByteOffset, Off, On};
+use attributed_string::{BigString, ByteOffset, Off, On, Point};
 
 let text = BigString::<On, Off>::from_text("hello\n");
 let edited = text.insert(ByteOffset(5), &BigString::from_text("!"));
 assert_eq!(edited.newline_count(), 1);
+assert_eq!(edited.point_to_offset(Point { row: 0, column: 5 }), ByteOffset(5));
 assert_eq!(text.len_bytes(), 6);
 assert_eq!(edited.chunks().flatten().copied().collect::<Vec<_>>(), b"hello!\n");
 ```
@@ -26,6 +27,15 @@ Cross-unit conversions floor interior positions to the start of
 the character (including UTF-16 surrogate-pair interiors), while conversions
 within the same unit retain the exact position. Ranges must be ordered and in
 bounds; invalid ranges and length overflow panic.
+
+Byte access, character-boundary checks, range iterators, and prefix/suffix
+matching are available without tracking. Text range queries clip and log
+interior byte endpoints inward; byte iterators preserve exact byte ranges.
+With newline tracking, zero-based `Point` and `PointUtf16` conversions use
+byte and UTF-16 columns respectively, and newline occurrences can be selected
+by index. Lines end before U+000A, a trailing newline creates an empty final
+line, and out-of-bounds points panic. Tab occurrence selection requires tab
+tracking.
 
 Grapheme boundary queries require an in-bounds UTF-8 character boundary;
 this precondition is not fully checked. They use extended

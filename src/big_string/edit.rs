@@ -26,9 +26,7 @@ impl<N: Counter, T: Counter> BigString<N, T> {
     /// Panics if the range is reversed or out of bounds.
     pub fn substring<O: TextOffset>(&self, range: Range<O>) -> Self {
         let range = self.convert_range::<O, ByteOffset>(range);
-        let start = self.char_boundaries(range.start.0).1;
-        let end = self.char_boundaries(range.end.0).0.max(start);
-        self.slice_validated(start..end)
+        self.slice_validated(self.clip_text_range(range.start.0..range.end.0))
     }
 
     /// Returns a new string with the half-open range replaced, logging via `log` and clipping
@@ -52,7 +50,9 @@ impl<N: Counter, T: Counter> BigString<N, T> {
         if let Some(chunk) = cursor.item() {
             let prefix = range.start - cursor.start().bytes;
             if prefix != 0 {
-                result.0.push(Chunk::new(&chunk.text[..prefix]), ());
+                result
+                    .0
+                    .push(Chunk::new(&chunk.text.as_bytes()[..prefix]), ());
             }
         }
 
@@ -61,7 +61,7 @@ impl<N: Counter, T: Counter> BigString<N, T> {
         if let Some(chunk) = cursor.item() {
             let offset = range.end - cursor.start().bytes;
             if offset != 0 {
-                suffix.push(Chunk::new(&chunk.text[offset..]), ());
+                suffix.push(Chunk::new(&chunk.text.as_bytes()[offset..]), ());
                 cursor.next();
             }
         }
@@ -91,7 +91,7 @@ impl<N: Counter, T: Counter> BigString<N, T> {
 
         let mut bytes = ArrayVec::<u8, CHUNK_BYTES>::new();
         bytes
-            .try_extend_from_slice(&chunk.text[..local_start])
+            .try_extend_from_slice(&chunk.text.as_bytes()[..local_start])
             .expect("replacement fits in chunk");
         for part in replacement.chunks() {
             bytes
@@ -99,7 +99,7 @@ impl<N: Counter, T: Counter> BigString<N, T> {
                 .expect("replacement fits in chunk");
         }
         bytes
-            .try_extend_from_slice(&chunk.text[local_end..])
+            .try_extend_from_slice(&chunk.text.as_bytes()[local_end..])
             .expect("replacement fits in chunk");
 
         let mut cursor = self.0.cursor::<TextSummary<N, T>>(());
@@ -135,8 +135,33 @@ impl<N: Counter, T: Counter> BigString<N, T> {
         result
     }
 
-    /// Finds the character boundaries surrounding a validated byte position.
+    /// Clips a validated byte range inward to character boundaries.
+    pub(super) fn clip_text_range(&self, range: Range<usize>) -> Range<usize> {
+        let start = self.char_boundaries(range.start).1;
+        let end = self.char_boundaries(range.end).0.max(start);
+        start..end
+    }
+
+    /// Reports an interior byte position and returns its surrounding boundaries.
+    pub(super) fn report_char_boundaries(
+        position: usize,
+        boundaries: (usize, usize),
+    ) -> (usize, usize) {
+        if boundaries.0 != position {
+            log::error!(
+                "byte offset {position} is inside a UTF-8 character; clipping to a boundary"
+            );
+        }
+        boundaries
+    }
+
+    /// Finds and reports the boundaries around a validated byte position.
     fn char_boundaries(&self, position: usize) -> (usize, usize) {
+        Self::report_char_boundaries(position, self.char_boundaries_unlogged(position))
+    }
+
+    /// Finds the character boundaries surrounding a validated byte position.
+    pub(super) fn char_boundaries_unlogged(&self, position: usize) -> (usize, usize) {
         if position == self.summary().bytes {
             return (position, position);
         }
@@ -144,18 +169,28 @@ impl<N: Counter, T: Counter> BigString<N, T> {
             self.0
                 .find::<TextSummary<N, T>, _>((), &BytePosition(position), Bias::Right);
         let chunk = chunk.expect("in-bounds offset must have a chunk");
-        let start = start.bytes;
+        Self::chunk_char_boundaries(chunk, start.bytes, position)
+    }
+
+    /// Finds the boundaries around a position within a chunk.
+    pub(super) fn chunk_char_boundaries(
+        chunk: &Chunk<N, T>,
+        start: usize,
+        position: usize,
+    ) -> (usize, usize) {
         let local = position - start;
-        if chunk.text[local] & 0xc0 != 0x80 {
+        if local == chunk.text.len() {
             return (position, position);
         }
-        log::error!("byte offset {position} is inside a UTF-8 character; clipping to a boundary");
+        if chunk.text.as_bytes()[local] & 0xc0 != 0x80 {
+            return (position, position);
+        }
         let mut floor = local;
-        while chunk.text[floor] & 0xc0 == 0x80 {
+        while chunk.text.as_bytes()[floor] & 0xc0 == 0x80 {
             floor -= 1;
         }
         let mut ceil = local + 1;
-        while ceil < chunk.text.len() && chunk.text[ceil] & 0xc0 == 0x80 {
+        while ceil < chunk.text.len() && chunk.text.as_bytes()[ceil] & 0xc0 == 0x80 {
             ceil += 1;
         }
         (start + floor, start + ceil)
@@ -177,7 +212,7 @@ impl<N: Counter, T: Counter> BigString<N, T> {
         let start = range.start - cursor.start().bytes;
         if start != 0 {
             let stop = range.end.min(cursor.end().bytes) - cursor.start().bytes;
-            result.push(Chunk::new(&chunk.text[start..stop]), ());
+            result.push(Chunk::new(&chunk.text.as_bytes()[start..stop]), ());
             if range.end <= cursor.end().bytes {
                 return Self(result);
             }
@@ -189,7 +224,7 @@ impl<N: Counter, T: Counter> BigString<N, T> {
         if let Some(chunk) = cursor.item() {
             let remaining = range.end - cursor.start().bytes;
             if remaining != 0 {
-                result.push(Chunk::new(&chunk.text[..remaining]), ());
+                result.push(Chunk::new(&chunk.text.as_bytes()[..remaining]), ());
             }
         }
         Self(result)
@@ -207,8 +242,8 @@ impl<N: Counter, T: Counter> BigString<N, T> {
             return;
         }
         let mut seam = Vec::with_capacity(left.text.len() + right.text.len());
-        seam.extend_from_slice(&left.text);
-        seam.extend_from_slice(&right.text);
+        seam.extend_from_slice(left.text.as_bytes());
+        seam.extend_from_slice(right.text.as_bytes());
         let text = std::str::from_utf8(&seam).expect("valid UTF-8 chunks");
         let mut split = seam.len();
         if split > CHUNK_BYTES {

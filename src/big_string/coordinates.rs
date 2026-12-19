@@ -80,6 +80,24 @@ offset_type!(
     "An offset measured in Unicode scalar values."
 );
 
+/// A zero-based line and UTF-8 byte column.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Point {
+    /// Zero-based line number.
+    pub row: usize,
+    /// Byte offset from the line start.
+    pub column: usize,
+}
+
+/// A zero-based line and UTF-16 code-unit column.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct PointUtf16 {
+    /// Zero-based line number.
+    pub row: usize,
+    /// UTF-16 code-unit offset from the line start.
+    pub column: usize,
+}
+
 /// A seek target measured in the requested coordinate system.
 struct OffsetPosition<O>(O);
 
@@ -142,7 +160,7 @@ impl<N: Counter, T: Counter> BigString<N, T> {
 
 /// Finds the byte position of a zero-based set bit in a chunk bitmap.
 /// The index must be smaller than the bitmap's population count.
-fn select_bit(mut bitmap: u128, mut index: usize) -> usize {
+pub(super) fn select_bit(mut bitmap: u128, mut index: usize) -> usize {
     debug_assert!(index < bitmap.count_ones() as usize);
     if index < 8 {
         for _ in 0..index {

@@ -9,7 +9,11 @@ use super::{
 fn assert_boundaries(text: &str) {
     type GraphemeText = BigString<Off, Off>;
     let tree = GraphemeText::from_text(text);
-    let boundaries: Vec<_> = text.grapheme_indices(true).map(|(byte, _)| byte).collect();
+    let boundaries: Vec<_> = text
+        .grapheme_indices(true)
+        .map(|(byte, _)| byte)
+        .chain(std::iter::once(text.len()))
+        .collect();
 
     for scalar in text
         .char_indices()
@@ -18,7 +22,15 @@ fn assert_boundaries(text: &str) {
     {
         assert_eq!(
             tree.is_grapheme_boundary(scalar),
-            scalar == text.len() || boundaries.contains(&scalar)
+            boundaries.contains(&scalar)
+        );
+        assert_eq!(
+            tree.grapheme_boundary_before(scalar),
+            boundaries.iter().copied().rev().find(|&byte| byte < scalar)
+        );
+        assert_eq!(
+            tree.grapheme_boundary_after(scalar),
+            boundaries.iter().copied().find(|&byte| byte > scalar)
         );
     }
 }
@@ -33,6 +45,9 @@ fn grapheme_boundaries_match_flat_segmentation() {
         "👩‍👩‍👧‍👦Z".into(),
         "\r\n\r\na".into(),
         format!("{}a\u{0301}{}", "x".repeat(127), "b".repeat(130)),
+        format!("{}a{}z", "x".repeat(127), "\u{0301}".repeat(130)),
+        format!("{}{}z", "x".repeat(125), "🇺".repeat(100)),
+        format!("{}👩‍👩‍👧‍👦z", "x".repeat(125)),
     ] {
         assert_boundaries(&text);
     }

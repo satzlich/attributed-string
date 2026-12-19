@@ -1,4 +1,6 @@
-use attributed_string::{BigString, ByteOffset, Off, On, Utf16Offset, Utf32Offset};
+use attributed_string::{
+    BigString, ByteOffset, Off, On, Point, PointUtf16, Utf16Offset, Utf32Offset,
+};
 
 #[test]
 fn public_edits_and_coordinates_preserve_snapshots() {
@@ -72,7 +74,7 @@ fn clipping_reports_character_interior_offsets() {
     use std::cell::Cell;
 
     thread_local! {
-        static REPORTED: Cell<bool> = const { Cell::new(false) };
+        static REPORTED: Cell<usize> = const { Cell::new(0) };
     }
     struct Logger;
     impl log::Log for Logger {
@@ -83,7 +85,7 @@ fn clipping_reports_character_interior_offsets() {
             if self.enabled(record.metadata())
                 && record.args().to_string().contains("byte offset 2")
             {
-                REPORTED.set(true);
+                REPORTED.set(REPORTED.get() + 1);
             }
         }
         fn flush(&self) {}
@@ -94,5 +96,281 @@ fn clipping_reports_character_interior_offsets() {
 
     let text = BigString::<Off, Off>::from_text("a😀");
     text.substring(ByteOffset(2)..ByteOffset(2));
-    assert!(REPORTED.get());
+    assert_eq!(REPORTED.get(), 2);
+    REPORTED.set(0);
+    let _ = text.chunks_in_range(ByteOffset(2)..ByteOffset(4));
+    assert_eq!(REPORTED.get(), 1);
+    REPORTED.set(0);
+    assert_eq!(text.string_in_range(ByteOffset(2)..ByteOffset(4)), "");
+    assert_eq!(REPORTED.get(), 1);
+    REPORTED.set(0);
+    assert_eq!(text.string_in_range(ByteOffset(0)..ByteOffset(2)), "a");
+    assert_eq!(REPORTED.get(), 1);
+    REPORTED.set(0);
+    assert_eq!(text.string_in_range(ByteOffset(2)..ByteOffset(2)), "");
+    assert_eq!(REPORTED.get(), 2);
+}
+
+#[test]
+fn text_queries_match_flat_ranges_and_chunk_boundaries() {
+    let text = format!("{}😀é\n\t{}🚀fin", "a".repeat(126), "b".repeat(130));
+    let tree = BigString::<Off, Off>::from_text(&text);
+    let positions = [
+        0,
+        1,
+        125,
+        126,
+        127,
+        128,
+        129,
+        130,
+        131,
+        132,
+        133,
+        134,
+        200,
+        text.len() - 3,
+        text.len(),
+    ];
+    for &p in &positions {
+        assert_eq!(
+            tree.is_char_boundary(ByteOffset(p)),
+            text.is_char_boundary(p)
+        );
+        let mut floor = p;
+        while !text.is_char_boundary(floor) {
+            floor -= 1;
+        }
+        let mut ceil = p;
+        while !text.is_char_boundary(ceil) {
+            ceil += 1;
+        }
+        assert_eq!(tree.floor_char_boundary(ByteOffset(p)), ByteOffset(floor));
+        assert_eq!(tree.ceil_char_boundary(ByteOffset(p)), ByteOffset(ceil));
+        if p < text.len() {
+            assert_eq!(tree.byte_at(ByteOffset(p)), text.as_bytes()[p]);
+        }
+        for &end in positions.iter().filter(|&&end| end >= p) {
+            let mut end_floor = end;
+            while !text.is_char_boundary(end_floor) {
+                end_floor -= 1;
+            }
+            let expected = &text[ceil..end_floor.max(ceil)];
+            let range = ByteOffset(p)..ByteOffset(end);
+            assert_eq!(tree.string_in_range(range.clone()), expected);
+            assert_eq!(
+                tree.chunks_in_range(range.clone()).collect::<String>(),
+                expected
+            );
+            assert_eq!(
+                tree.reversed_chunks_in_range(range.clone())
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .rev()
+                    .collect::<String>(),
+                expected
+            );
+            assert_eq!(
+                tree.chars_in_range(range.clone()).collect::<String>(),
+                expected
+            );
+            assert_eq!(
+                tree.reversed_chars_in_range(range.clone())
+                    .collect::<String>(),
+                expected.chars().rev().collect::<String>()
+            );
+            assert_eq!(
+                tree.bytes_in_range(range.clone()).collect::<Vec<_>>(),
+                text.as_bytes()[p..end]
+            );
+            assert_eq!(
+                tree.reversed_bytes_in_range(range).collect::<Vec<_>>(),
+                text.as_bytes()[p..end]
+                    .iter()
+                    .rev()
+                    .copied()
+                    .collect::<Vec<_>>()
+            );
+        }
+    }
+    assert_eq!(
+        tree.string_in_range(Utf16Offset(127)..Utf16Offset(129)),
+        "😀é"
+    );
+    let empty = BigString::<Off, Off>::from_text("");
+    assert_eq!(
+        empty.chunks_in_range(ByteOffset(0)..ByteOffset(0)).count(),
+        0
+    );
+    assert_eq!(
+        empty
+            .reversed_bytes_in_range(ByteOffset(0)..ByteOffset(0))
+            .count(),
+        0
+    );
+    assert!(std::panic::catch_unwind(|| tree.byte_at(ByteOffset(text.len()))).is_err());
+    assert!(
+        std::panic::catch_unwind(|| tree.is_char_boundary(ByteOffset(text.len() + 1))).is_err()
+    );
+    assert!(
+        std::panic::catch_unwind(|| tree.string_in_range(ByteOffset(2)..ByteOffset(1))).is_err()
+    );
+}
+
+#[test]
+fn prefix_and_suffix_queries_cross_chunks() {
+    let text = format!("{}😀é{}🚀", "a".repeat(127), "b".repeat(130));
+    let tree = BigString::<Off, Off>::from_text(&text);
+    for pattern in [
+        String::new(),
+        "a".repeat(127),
+        format!("{}😀", "a".repeat(127)),
+        format!("é{}🚀", "b".repeat(130)),
+        "🚀".to_string(),
+        format!("{text}x"),
+        "😀".to_string(),
+    ] {
+        assert_eq!(tree.starts_with(&pattern), text.starts_with(&pattern));
+        assert_eq!(tree.ends_with(&pattern), text.ends_with(&pattern));
+    }
+    let empty = BigString::<Off, Off>::from_text("");
+    assert!(empty.starts_with("") && empty.ends_with(""));
+    assert!(!empty.starts_with("x") && !empty.ends_with("x"));
+}
+
+#[test]
+fn copied_text_clips_unicode_across_many_chunks() {
+    let text = format!(
+        "{}😀{}é{}",
+        "a".repeat(127),
+        "β".repeat(300),
+        "z".repeat(130)
+    );
+    let tree = BigString::<On, On>::from_text(&text);
+    assert_eq!(
+        tree.string_in_range(ByteOffset(128)..ByteOffset(500)),
+        text[131..499]
+    );
+    assert_eq!(
+        tree.string_in_range(ByteOffset(0)..ByteOffset(text.len())),
+        text
+    );
+    assert_eq!(
+        tree.string_in_range(ByteOffset(text.len())..ByteOffset(text.len())),
+        ""
+    );
+}
+
+#[test]
+fn metric_selection_and_points_match_flat_text() {
+    let text = format!("{}\n😀é\t\r\n{}\t🚀\n", "a".repeat(127), "b".repeat(130));
+    let tree = BigString::<On, On>::from_text(&text);
+    for (index, (pos, _)) in text.match_indices('\n').enumerate() {
+        assert_eq!(tree.byte_offset_of_newline(index), ByteOffset(pos));
+    }
+
+    for (index, (pos, _)) in text.match_indices('\t').enumerate() {
+        assert_eq!(tree.byte_offset_of_tab(index), ByteOffset(pos));
+    }
+    for p in 0..=text.len() {
+        let prefix = &text.as_bytes()[..p];
+        let row = prefix.iter().filter(|&&b| b == b'\n').count();
+        let start = prefix
+            .iter()
+            .rposition(|&b| b == b'\n')
+            .map_or(0, |i| i + 1);
+        let point = Point {
+            row,
+            column: p - start,
+        };
+        assert_eq!(tree.offset_to_point(ByteOffset(p)), point);
+        assert_eq!(tree.point_to_offset(point), ByteOffset(p));
+        let floor = tree.floor_char_boundary(ByteOffset(p)).0;
+        let point16 = PointUtf16 {
+            row,
+            column: text[start..floor].encode_utf16().count(),
+        };
+        assert_eq!(tree.offset_to_point_utf16(ByteOffset(p)), point16);
+        assert_eq!(tree.point_to_point_utf16(point), point16);
+        assert_eq!(
+            tree.point_to_offset_utf16(point),
+            tree.convert_offset::<_, Utf16Offset>(ByteOffset(p))
+        );
+    }
+    for offset in 0..=tree.len_utf16() {
+        let point = tree.offset_utf16_to_point_utf16(Utf16Offset(offset));
+        assert_eq!(tree.point_utf16_to_offset_utf16(point), Utf16Offset(offset));
+        let byte = tree.convert_offset::<_, ByteOffset>(Utf16Offset(offset));
+        assert_eq!(tree.point_utf16_to_offset(point), byte);
+        assert_eq!(tree.point_utf16_to_point(point), tree.offset_to_point(byte));
+    }
+    let surrogate_interior = PointUtf16 { row: 1, column: 1 };
+    assert_eq!(
+        tree.point_utf16_to_offset_utf16(surrogate_interior),
+        Utf16Offset(129)
+    );
+    assert_eq!(
+        tree.point_utf16_to_offset(surrogate_interior),
+        ByteOffset(128)
+    );
+    for (row, line) in text.split('\n').enumerate() {
+        assert_eq!(tree.line_len(row), line.len());
+    }
+    assert!(
+        std::panic::catch_unwind(|| tree.byte_offset_of_newline(tree.newline_count())).is_err()
+    );
+    assert!(std::panic::catch_unwind(|| tree.byte_offset_of_tab(tree.tab_count())).is_err());
+    assert!(
+        std::panic::catch_unwind(|| tree.point_to_offset(Point {
+            row: tree.newline_count() + 1,
+            column: 0
+        }))
+        .is_err()
+    );
+    assert!(
+        std::panic::catch_unwind(|| tree.point_to_offset(Point {
+            row: 0,
+            column: 128
+        }))
+        .is_err()
+    );
+    assert!(
+        std::panic::catch_unwind(|| tree.point_utf16_to_offset(PointUtf16 { row: 1, column: 6 }))
+            .is_err()
+    );
+}
+
+#[test]
+fn point_queries_handle_empty_text_and_snapshots() {
+    let empty = BigString::<On, On>::from_text("");
+    assert_eq!(empty.offset_to_point(ByteOffset(0)), Point::default());
+    assert_eq!(
+        empty.offset_utf16_to_point_utf16(Utf16Offset(0)),
+        PointUtf16::default()
+    );
+    assert_eq!(
+        empty.point_utf16_to_offset(PointUtf16::default()),
+        ByteOffset(0)
+    );
+    assert_eq!(empty.line_len(0), 0);
+    assert!(
+        std::panic::catch_unwind(|| empty.point_to_offset(Point { row: 1, column: 0 })).is_err()
+    );
+    assert!(
+        std::panic::catch_unwind(|| empty.point_utf16_to_offset(PointUtf16 { row: 0, column: 1 }))
+            .is_err()
+    );
+    let original = BigString::<On, On>::from_text("😀\nlast");
+    let changed = original.insert(ByteOffset(0), &BigString::<On, On>::from_text("\t\n"));
+    assert_eq!(original.byte_offset_of_newline(0), ByteOffset(4));
+    assert_eq!(changed.byte_offset_of_newline(1), ByteOffset(6));
+    assert_eq!(changed.byte_offset_of_tab(0), ByteOffset(0));
+    assert_eq!(
+        original.point_to_offset(Point { row: 1, column: 4 }),
+        ByteOffset(9)
+    );
+    assert_eq!(
+        changed.point_to_offset(Point { row: 2, column: 4 }),
+        ByteOffset(11)
+    );
 }
