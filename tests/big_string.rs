@@ -1,5 +1,5 @@
 use attributed_string::{
-    BigString, ByteOffset, Off, OffsetUnit, On, TextOffset, Utf16Offset, Utf32Offset,
+    BigString, ByteOffset, Off, OffsetUnit, On, TextOffset, Utf8Offset, Utf16Offset, Utf32Offset,
 };
 
 #[test]
@@ -25,6 +25,10 @@ fn custom_text_offsets_work_with_public_apis() {
         CustomUtf16(3)
     );
     assert_eq!(
+        text.convert_range::<_, CustomUtf16>(ByteOffset(2)..ByteOffset(5)),
+        CustomUtf16(1)..CustomUtf16(3)
+    );
+    assert_eq!(
         text.convert_offset::<_, Utf16Offset>(CustomUtf16(2)),
         Utf16Offset(2)
     );
@@ -38,6 +42,63 @@ fn custom_text_offsets_work_with_public_apis() {
     );
     assert!(
         std::panic::catch_unwind(|| text.convert_offset::<_, ByteOffset>(CustomUtf16(5))).is_err()
+    );
+}
+
+#[test]
+fn byte_ranges_convert_to_utf16_at_chunk_and_scalar_boundaries() {
+    let text = format!("{}😀é😀{}", "x".repeat(127), "y".repeat(160));
+    let tree = BigString::<On, On>::from_text(&text);
+    let positions = [
+        0,
+        126,
+        127,
+        128,
+        129,
+        130,
+        131,
+        132,
+        133,
+        136,
+        137,
+        text.len(),
+    ];
+    let utf16 = |mut byte: usize| {
+        while !text.is_char_boundary(byte) {
+            byte -= 1;
+        }
+        Utf16Offset(text[..byte].encode_utf16().count())
+    };
+    for (index, &start) in positions.iter().enumerate() {
+        for &end in &positions[index..] {
+            let expected = utf16(start)..utf16(end);
+            assert_eq!(
+                tree.convert_range::<_, Utf16Offset>(ByteOffset(start)..ByteOffset(end)),
+                expected
+            );
+            assert_eq!(
+                tree.convert_range::<_, Utf16Offset>(Utf8Offset(start)..Utf8Offset(end)),
+                expected
+            );
+        }
+    }
+    assert!(
+        std::panic::catch_unwind(
+            || tree.convert_range::<_, Utf16Offset>(ByteOffset(0)..ByteOffset(text.len() + 1))
+        )
+        .is_err()
+    );
+    assert!(
+        std::panic::catch_unwind(|| tree.convert_range::<_, Utf16Offset>(
+            ByteOffset(text.len() + 1)..ByteOffset(text.len() + 1)
+        ))
+        .is_err()
+    );
+    assert!(
+        std::panic::catch_unwind(
+            || tree.convert_range::<_, Utf16Offset>(Utf8Offset(2)..Utf8Offset(1))
+        )
+        .is_err()
     );
 }
 

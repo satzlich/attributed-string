@@ -130,6 +130,18 @@ impl<N: Counter, T: Counter> BigString<N, T> {
         let position = offset.value();
         let length = S::UNIT.measure(total);
         assert!(position <= length, "offset out of bounds");
+        self.convert_valid_offset::<S, D>(offset, total, length)
+    }
+
+    /// Converts an offset using the current summary and its length in the source unit.
+    /// The caller must ensure the offset is in bounds.
+    fn convert_valid_offset<S: TextOffset, D: TextOffset>(
+        &self,
+        offset: S,
+        total: TextSummary<N, T>,
+        length: usize,
+    ) -> D {
+        let position = offset.value();
         if S::UNIT == D::UNIT {
             return D::new(position);
         }
@@ -171,6 +183,13 @@ impl<N: Counter, T: Counter> BigString<N, T> {
     /// Panics if the endpoints are reversed or out of bounds.
     pub fn convert_range<S: TextOffset, D: TextOffset>(&self, range: Range<S>) -> Range<D> {
         assert!(range.start <= range.end, "range start exceeds end");
+        if S::UNIT == OffsetUnit::Bytes && D::UNIT == OffsetUnit::Utf16 {
+            let total = self.summary();
+            let length = S::UNIT.measure(total);
+            assert!(range.end.value() <= length, "offset out of bounds");
+            return self.convert_valid_offset::<S, D>(range.start, total, length)
+                ..self.convert_valid_offset::<S, D>(range.end, total, length);
+        }
         self.convert_offset(range.start)..self.convert_offset(range.end)
     }
 }
