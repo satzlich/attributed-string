@@ -13,47 +13,6 @@ type Lines = BigString<On, Off>;
 type Tabs = BigString<Off, On>;
 type Both = BigString<On, On>;
 
-/// Checks totals and byte-range counts against a flat-string oracle.
-fn assert_counts(tree: &Both, text: &str) {
-    let count = |slice: &str, byte| slice.bytes().filter(|&value| value == byte).count();
-    assert_eq!(tree.newline_count(), count(text, b'\n'));
-    assert_eq!(tree.tab_count(), count(text, b'\t'));
-    for chunk in tree.0.iter() {
-        let mut newlines = 0u128;
-        let mut tabs = 0u128;
-        for (index, &byte) in chunk.text.as_bytes().iter().enumerate() {
-            if byte == b'\n' {
-                newlines |= 1u128 << index;
-            } else if byte == b'\t' {
-                tabs |= 1u128 << index;
-            }
-        }
-        assert_eq!(chunk.newline_bitmap, newlines);
-        assert_eq!(chunk.tab_bitmap, tabs);
-    }
-
-    let mut positions = vec![0, text.len()];
-    positions.extend(
-        [1, 63, 64, 125, 126, 127, 128, 129, 255, 256]
-            .into_iter()
-            .filter(|&offset| offset <= text.len() && text.is_char_boundary(offset)),
-    );
-    positions.sort_unstable();
-    positions.dedup();
-    for &start in &positions {
-        for &end in positions.iter().filter(|&&end| end >= start) {
-            assert_eq!(
-                tree.newline_count_in(ByteOffset(start)..ByteOffset(end)),
-                count(&text[start..end], b'\n')
-            );
-            assert_eq!(
-                tree.tab_count_in(ByteOffset(start)..ByteOffset(end)),
-                count(&text[start..end], b'\t')
-            );
-        }
-    }
-}
-
 /// All four newline/tab configurations exist and can be constructed.
 #[test]
 fn policies_and_enabled_methods_are_available() {
@@ -65,22 +24,6 @@ fn policies_and_enabled_methods_are_available() {
     assert_eq!(tabs.tab_count(), 2);
     assert_eq!(lines.newline_count_in(Utf32Offset(1)..Utf32Offset(4)), 2);
     assert_eq!(tabs.tab_count_in(Utf16Offset(0)..Utf16Offset(4)), 2);
-}
-
-/// Single-metric policies retain their selected count after persistent edits.
-#[test]
-fn single_metric_policies_preserve_counts_after_edits() {
-    let lines = Lines::from_text("a\r\n😀");
-    let inserted = lines.insert(Utf32Offset(1), &Lines::from_text("\n\t"));
-    assert_eq!(lines.newline_count(), 1);
-    assert_eq!(inserted.newline_count(), 2);
-    assert_eq!(inserted.newline_count_in(Utf32Offset(1)..Utf32Offset(5)), 2);
-
-    let tabs = Tabs::from_text("a\t😀\t");
-    let edited = tabs.delete(Utf16Offset(1)..Utf16Offset(2));
-    assert_eq!(tabs.tab_count(), 2);
-    assert_eq!(edited.tab_count(), 1);
-    assert_eq!(edited.tab_count_in(ByteOffset(1)..ByteOffset(6)), 1);
 }
 
 /// Disabled metric methods and unfinished grapheme constructors are unavailable.
@@ -224,6 +167,22 @@ fn counts_and_ranges_match_flat_text() {
     assert_eq!(tree.newline_count_in(Utf16Offset(2)..Utf16Offset(2)), 0);
 }
 
+/// Single-metric policies retain their selected count after persistent edits.
+#[test]
+fn single_metric_policies_preserve_counts_after_edits() {
+    let lines = Lines::from_text("a\r\n😀");
+    let inserted = lines.insert(Utf32Offset(1), &Lines::from_text("\n\t"));
+    assert_eq!(lines.newline_count(), 1);
+    assert_eq!(inserted.newline_count(), 2);
+    assert_eq!(inserted.newline_count_in(Utf32Offset(1)..Utf32Offset(5)), 2);
+
+    let tabs = Tabs::from_text("a\t😀\t");
+    let edited = tabs.delete(Utf16Offset(1)..Utf16Offset(2));
+    assert_eq!(tabs.tab_count(), 2);
+    assert_eq!(edited.tab_count(), 1);
+    assert_eq!(edited.tab_count_in(ByteOffset(1)..ByteOffset(6)), 1);
+}
+
 /// Edits, slices, and concatenation retain accurate metadata and old snapshots.
 #[test]
 fn edits_preserve_counts_and_snapshots() {
@@ -248,4 +207,45 @@ fn edits_preserve_counts_and_snapshots() {
     let joined = slice.concat(&replacement);
     assert_counts(&joined, &format!("{}\n\té\r", &expected[1..]));
     assert_counts(&snapshot, &original);
+}
+
+/// Checks totals and byte-range counts against a flat-string oracle.
+fn assert_counts(tree: &Both, text: &str) {
+    let count = |slice: &str, byte| slice.bytes().filter(|&value| value == byte).count();
+    assert_eq!(tree.newline_count(), count(text, b'\n'));
+    assert_eq!(tree.tab_count(), count(text, b'\t'));
+    for chunk in tree.0.iter() {
+        let mut newlines = 0u128;
+        let mut tabs = 0u128;
+        for (index, &byte) in chunk.text.as_bytes().iter().enumerate() {
+            if byte == b'\n' {
+                newlines |= 1u128 << index;
+            } else if byte == b'\t' {
+                tabs |= 1u128 << index;
+            }
+        }
+        assert_eq!(chunk.newline_bitmap, newlines);
+        assert_eq!(chunk.tab_bitmap, tabs);
+    }
+
+    let mut positions = vec![0, text.len()];
+    positions.extend(
+        [1, 63, 64, 125, 126, 127, 128, 129, 255, 256]
+            .into_iter()
+            .filter(|&offset| offset <= text.len() && text.is_char_boundary(offset)),
+    );
+    positions.sort_unstable();
+    positions.dedup();
+    for &start in &positions {
+        for &end in positions.iter().filter(|&&end| end >= start) {
+            assert_eq!(
+                tree.newline_count_in(ByteOffset(start)..ByteOffset(end)),
+                count(&text[start..end], b'\n')
+            );
+            assert_eq!(
+                tree.tab_count_in(ByteOffset(start)..ByteOffset(end)),
+                count(&text[start..end], b'\t')
+            );
+        }
+    }
 }

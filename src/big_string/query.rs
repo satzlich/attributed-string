@@ -53,6 +53,23 @@ impl<N: Counter, T: Counter> BigString<N, T> {
         ByteOffset(self.char_boundaries_unlogged(offset.0).1)
     }
 
+    /// Iterates over text chunks in a typed range, clipping interior byte endpoints inward.
+    /// Clipped endpoints are logged; invalid ranges panic.
+    pub fn chunks_in_range<O: TextOffset>(&self, range: Range<O>) -> impl Iterator<Item = &str> {
+        let mut chunks = self.range_chunks(range, false);
+        std::iter::from_fn(move || chunks.next_text())
+    }
+
+    /// Iterates over text chunks in reverse order, clipping interior byte endpoints inward.
+    /// Clipped endpoints are logged; invalid ranges panic.
+    pub fn reversed_chunks_in_range<O: TextOffset>(
+        &self,
+        range: Range<O>,
+    ) -> impl Iterator<Item = &str> {
+        let mut chunks = self.range_chunks(range, true);
+        std::iter::from_fn(move || chunks.next_text())
+    }
+
     /// Iterates over the characters in a typed range.
     /// Interior byte endpoints are clipped inward and logged; invalid ranges panic.
     pub fn chars_in_range<O: TextOffset>(&self, range: Range<O>) -> impl Iterator<Item = char> {
@@ -112,23 +129,6 @@ impl<N: Counter, T: Counter> BigString<N, T> {
             cursor.next();
         }
         result
-    }
-
-    /// Iterates over text chunks in a typed range, clipping interior byte endpoints inward.
-    /// Clipped endpoints are logged; invalid ranges panic.
-    pub fn chunks_in_range<O: TextOffset>(&self, range: Range<O>) -> impl Iterator<Item = &str> {
-        let mut chunks = self.range_chunks(range, false);
-        std::iter::from_fn(move || chunks.next_text())
-    }
-
-    /// Iterates over text chunks in reverse order, clipping interior byte endpoints inward.
-    /// Clipped endpoints are logged; invalid ranges panic.
-    pub fn reversed_chunks_in_range<O: TextOffset>(
-        &self,
-        range: Range<O>,
-    ) -> impl Iterator<Item = &str> {
-        let mut chunks = self.range_chunks(range, true);
-        std::iter::from_fn(move || chunks.next_text())
     }
 
     /// Returns whether the text starts with the given string.

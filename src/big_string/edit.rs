@@ -8,18 +8,6 @@ use super::{
     BigString, ByteOffset, CHUNK_BYTES, Chunk, Counter, MIN_CHUNK_BYTES, TextOffset, TextSummary,
 };
 
-/// A byte offset used to seek within a text summary.
-#[derive(Clone, Copy)]
-pub(super) struct BytePosition(pub(super) usize);
-
-impl<'a, N: Counter, T: Counter> SeekTarget<'a, TextSummary<N, T>, TextSummary<N, T>>
-    for BytePosition
-{
-    fn cmp(&self, location: &TextSummary<N, T>, _: ()) -> Ordering {
-        self.0.cmp(&location.bytes)
-    }
-}
-
 impl<N: Counter, T: Counter> BigString<N, T> {
     /// Returns a persistent slice of a half-open range, logging via `log` and clipping interior
     /// byte endpoints inward.
@@ -105,6 +93,29 @@ impl<N: Counter, T: Counter> BigString<N, T> {
         result
     }
 
+    /// Returns a new string with text inserted, replacing the character if the byte offset is
+    /// inside it.
+    /// Panics if the offset is out of bounds or the result's byte length overflows.
+    pub fn insert<O: TextOffset>(&self, offset: O, text: &Self) -> Self {
+        self.replace(offset..offset, text)
+    }
+
+    /// Returns a new string with the half-open range deleted, logging via `log` and clipping
+    /// interior byte endpoints outward.
+    /// Panics if the range is reversed or out of bounds.
+    pub fn delete<O: TextOffset>(&self, range: Range<O>) -> Self {
+        self.replace(range, &Self::default())
+    }
+
+    /// Concatenates two strings without flattening either tree.
+    /// Panics if the resulting byte length does not fit in `usize`.
+    pub fn concat(&self, other: &Self) -> Self {
+        result_length(self.summary().bytes, 0, other.summary().bytes);
+        let mut result = self.clone();
+        result.append_compacted(other.clone());
+        result
+    }
+
     /// Returns the edited string if the replacement fits within one chunk.
     fn replace_within_chunk(&self, range: &Range<usize>, replacement: &Self) -> Option<Self> {
         if range.start == self.len_bytes() || replacement.len_bytes() > CHUNK_BYTES {
@@ -144,29 +155,6 @@ impl<N: Counter, T: Counter> BigString<N, T> {
         cursor.next();
         result.append_compacted(Self(cursor.suffix()));
         Some(result)
-    }
-
-    /// Returns a new string with text inserted, replacing the character if the byte offset is
-    /// inside it.
-    /// Panics if the offset is out of bounds or the result's byte length overflows.
-    pub fn insert<O: TextOffset>(&self, offset: O, text: &Self) -> Self {
-        self.replace(offset..offset, text)
-    }
-
-    /// Returns a new string with the half-open range deleted, logging via `log` and clipping
-    /// interior byte endpoints outward.
-    /// Panics if the range is reversed or out of bounds.
-    pub fn delete<O: TextOffset>(&self, range: Range<O>) -> Self {
-        self.replace(range, &Self::default())
-    }
-
-    /// Concatenates two strings without flattening either tree.
-    /// Panics if the resulting byte length does not fit in `usize`.
-    pub fn concat(&self, other: &Self) -> Self {
-        result_length(self.summary().bytes, 0, other.summary().bytes);
-        let mut result = self.clone();
-        result.append_compacted(other.clone());
-        result
     }
 
     /// Clips a validated byte range inward to character boundaries.
@@ -311,6 +299,18 @@ impl<N: Counter, T: Counter> BigString<N, T> {
         }
         let suffix = cursor.suffix();
         self.append_compacted(Self(suffix));
+    }
+}
+
+/// A byte offset used to seek within a text summary.
+#[derive(Clone, Copy)]
+pub(super) struct BytePosition(pub(super) usize);
+
+impl<'a, N: Counter, T: Counter> SeekTarget<'a, TextSummary<N, T>, TextSummary<N, T>>
+    for BytePosition
+{
+    fn cmp(&self, location: &TextSummary<N, T>, _: ()) -> Ordering {
+        self.0.cmp(&location.bytes)
     }
 }
 

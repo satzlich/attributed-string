@@ -5,36 +5,6 @@ use super::{
     metrics::{Off, On},
 };
 
-/// Checks every scalar and end position against the flat grapheme oracle.
-fn assert_boundaries(text: &str) {
-    type GraphemeText = BigString<Off, Off>;
-    let tree = GraphemeText::from_text(text);
-    let boundaries: Vec<_> = text
-        .grapheme_indices(true)
-        .map(|(byte, _)| byte)
-        .chain(std::iter::once(text.len()))
-        .collect();
-
-    for scalar in text
-        .char_indices()
-        .map(|(byte, _)| byte)
-        .chain(std::iter::once(text.len()))
-    {
-        assert_eq!(
-            tree.is_grapheme_boundary(scalar),
-            boundaries.contains(&scalar)
-        );
-        assert_eq!(
-            tree.grapheme_boundary_before(scalar),
-            boundaries.iter().copied().rev().find(|&byte| byte < scalar)
-        );
-        assert_eq!(
-            tree.grapheme_boundary_after(scalar),
-            boundaries.iter().copied().find(|&byte| byte > scalar)
-        );
-    }
-}
-
 /// Compares chunked grapheme boundaries with segmentation of the complete text.
 #[test]
 fn grapheme_boundaries_match_flat_segmentation() {
@@ -73,4 +43,34 @@ fn exact_grapheme_conversions_and_edits() {
     assert!(snapshot.is_grapheme_boundary(3));
     assert!(!edited.is_grapheme_boundary(3));
     assert_boundaries("a\u{0301}\u{0327}😀");
+}
+
+/// Checks every scalar and end position against the flat grapheme oracle.
+fn assert_boundaries(text: &str) {
+    type GraphemeText = BigString<Off, Off>;
+    let tree = GraphemeText::from_text(text);
+    let boundaries: Vec<_> = text
+        .grapheme_indices(true)
+        .map(|(byte, _)| byte)
+        .chain(std::iter::once(text.len()))
+        .collect();
+
+    for scalar in text
+        .char_indices()
+        .map(|(byte, _)| byte)
+        .chain(std::iter::once(text.len()))
+    {
+        assert_eq!(
+            tree.is_grapheme_boundary(scalar),
+            boundaries.contains(&scalar)
+        );
+        assert_eq!(
+            tree.grapheme_boundary_before(scalar),
+            boundaries.iter().copied().rev().find(|&byte| byte < scalar)
+        );
+        assert_eq!(
+            tree.grapheme_boundary_after(scalar),
+            boundaries.iter().copied().find(|&byte| byte > scalar)
+        );
+    }
 }

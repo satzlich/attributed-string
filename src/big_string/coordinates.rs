@@ -86,42 +86,6 @@ impl<'a, N: Counter, T: Counter> Dimension<'a, TextSummary<N, T>> for ByteOffset
     }
 }
 
-/// Tracks only the source and destination dimensions while seeking an offset.
-#[derive(Clone)]
-struct OffsetDimension<S: TextOffset, D: TextOffset> {
-    source: usize,
-    destination: usize,
-    units: PhantomData<(S, D)>,
-}
-
-impl<'a, S: TextOffset, D: TextOffset, N: Counter, T: Counter> Dimension<'a, TextSummary<N, T>>
-    for OffsetDimension<S, D>
-{
-    fn zero(_: ()) -> Self {
-        Self {
-            source: 0,
-            destination: 0,
-            units: PhantomData,
-        }
-    }
-
-    fn add_summary(&mut self, summary: &'a TextSummary<N, T>, _: ()) {
-        self.source += S::UNIT.measure(*summary);
-        self.destination += D::UNIT.measure(*summary);
-    }
-}
-
-/// A seek target measured in the requested coordinate system.
-struct OffsetPosition<O>(O);
-
-impl<'a, S: TextOffset, D: TextOffset, N: Counter, T: Counter>
-    SeekTarget<'a, TextSummary<N, T>, OffsetDimension<S, D>> for OffsetPosition<S>
-{
-    fn cmp(&self, location: &OffsetDimension<S, D>, _: ()) -> Ordering {
-        self.0.value().cmp(&location.source)
-    }
-}
-
 impl<N: Counter, T: Counter> BigString<N, T> {
     /// Converts an in-bounds offset, flooring character-interior positions unless the units match.
     /// Panics if the offset exceeds the length in its source unit.
@@ -133,6 +97,19 @@ impl<N: Counter, T: Counter> BigString<N, T> {
         self.convert_valid_offset::<S, D>(offset, total, length)
     }
 
+    /// Converts both endpoints of an ordered, in-bounds half-open range.
+    /// Panics if the endpoints are reversed or out of bounds.
+    pub fn convert_range<S: TextOffset, D: TextOffset>(&self, range: Range<S>) -> Range<D> {
+        assert!(range.start <= range.end, "range start exceeds end");
+        if S::UNIT == OffsetUnit::Bytes && D::UNIT == OffsetUnit::Utf16 {
+            let total = self.summary();
+            let length = S::UNIT.measure(total);
+            assert!(range.end.value() <= length, "offset out of bounds");
+            return self.convert_valid_offset::<S, D>(range.start, total, length)
+                ..self.convert_valid_offset::<S, D>(range.end, total, length);
+        }
+        self.convert_offset(range.start)..self.convert_offset(range.end)
+    }
     /// Converts an offset using the current summary and its length in the source unit.
     /// The caller must ensure the offset is in bounds.
     fn convert_valid_offset<S: TextOffset, D: TextOffset>(
@@ -178,19 +155,41 @@ impl<N: Counter, T: Counter> BigString<N, T> {
         };
         D::new(value)
     }
+}
 
-    /// Converts both endpoints of an ordered, in-bounds half-open range.
-    /// Panics if the endpoints are reversed or out of bounds.
-    pub fn convert_range<S: TextOffset, D: TextOffset>(&self, range: Range<S>) -> Range<D> {
-        assert!(range.start <= range.end, "range start exceeds end");
-        if S::UNIT == OffsetUnit::Bytes && D::UNIT == OffsetUnit::Utf16 {
-            let total = self.summary();
-            let length = S::UNIT.measure(total);
-            assert!(range.end.value() <= length, "offset out of bounds");
-            return self.convert_valid_offset::<S, D>(range.start, total, length)
-                ..self.convert_valid_offset::<S, D>(range.end, total, length);
+/// Tracks only the source and destination dimensions while seeking an offset.
+#[derive(Clone)]
+struct OffsetDimension<S: TextOffset, D: TextOffset> {
+    source: usize,
+    destination: usize,
+    units: PhantomData<(S, D)>,
+}
+
+impl<'a, S: TextOffset, D: TextOffset, N: Counter, T: Counter> Dimension<'a, TextSummary<N, T>>
+    for OffsetDimension<S, D>
+{
+    fn zero(_: ()) -> Self {
+        Self {
+            source: 0,
+            destination: 0,
+            units: PhantomData,
         }
-        self.convert_offset(range.start)..self.convert_offset(range.end)
+    }
+
+    fn add_summary(&mut self, summary: &'a TextSummary<N, T>, _: ()) {
+        self.source += S::UNIT.measure(*summary);
+        self.destination += D::UNIT.measure(*summary);
+    }
+}
+
+/// A seek target measured in the requested coordinate system.
+struct OffsetPosition<O>(O);
+
+impl<'a, S: TextOffset, D: TextOffset, N: Counter, T: Counter>
+    SeekTarget<'a, TextSummary<N, T>, OffsetDimension<S, D>> for OffsetPosition<S>
+{
+    fn cmp(&self, location: &OffsetDimension<S, D>, _: ()) -> Ordering {
+        self.0.value().cmp(&location.source)
     }
 }
 
