@@ -1,0 +1,124 @@
+case,method,reference,kind,scope
+construct,from_text,Rope::from,direct,large
+empty,Default,Rope::new,direct,large
+clone,Clone,Rope::clone,direct,large
+equal_snapshot,PartialEq,flattened byte iterator equality,adapter,large
+equal_distinct,PartialEq,flattened byte iterator equality of independently built ropes,adapter,large
+equal_segmented,PartialEq,flattened byte iterator equality of differently segmented ropes,adapter,large
+unequal_first,PartialEq,flattened byte iterator equality with an early mismatch,adapter,large
+unequal_last,PartialEq,flattened byte iterator equality with a late mismatch,adapter,large
+substring_16,substring,Rope::slice,direct,large
+substring_512,substring,Rope::slice,direct,large
+replace_1,replace,clone then Rope::replace,adapter,large
+insert_1,insert,clone then Rope::replace empty range,adapter,large
+delete_1,delete,clone then Rope::replace with empty text,adapter,large
+concat_small,concat,clone both then Rope::append,adapter,large
+len_bytes,len_bytes,Rope::len,direct,large
+len_utf16,len_utf16,Rope::summary UTF-16 length,adapter,large
+len_chars,len_chars,Rope::summary scalar count,adapter,large
+is_empty,is_empty,Rope::is_empty,direct,large
+is_empty_true,is_empty,Rope::is_empty,direct,large
+newline_count,newline_count,Rope::max_point row,adapter,large
+tab_count,tab_count,scan rope bytes,adapter,large
+chunks_all,chunks,Rope::chunks,direct,large
+byte,byte_at,one-byte Rope::bytes_in_range,adapter,large
+boundary,is_char_boundary,Rope::is_char_boundary,direct,large
+floor,floor_char_boundary,Rope::floor_char_boundary,direct,large
+ceil,ceil_char_boundary,Rope::ceil_char_boundary,direct,large
+byte_to_utf16,convert_offset,Rope::offset_to_offset_utf16,direct,large
+byte_to_utf16_including_interiors,convert_offset,,none,large
+utf16_to_byte,convert_offset,Rope::offset_utf16_to_offset,direct,large
+byte_to_utf32,convert_offset,,none,large
+utf32_to_byte,convert_offset,,none,large
+utf16_to_utf32,convert_offset,,none,large
+utf32_to_utf16,convert_offset,,none,large
+byte_to_byte,convert_offset,,none,large
+utf16_to_utf16,convert_offset,,none,large
+utf32_to_utf32,convert_offset,,none,large
+utf16_to_byte_including_interiors,convert_offset,,none,large
+byte_to_utf8,convert_offset,,none,large
+utf8_to_byte,convert_offset,,none,large
+utf8_to_utf8,convert_offset,,none,large
+utf8_to_utf16,convert_offset,Rope::offset_to_offset_utf16,direct,large
+utf16_to_utf8,convert_offset,Rope::offset_utf16_to_offset,direct,large
+utf8_to_utf32,convert_offset,,none,large
+utf32_to_utf8,convert_offset,,none,large
+newline_select,byte_offset_of_newline,Rope::point_to_offset next row minus one,adapter,large
+tab_select,byte_offset_of_tab,,none,large
+newline_rank,newline_count_in,,none,large
+tab_rank,tab_count_in,,none,large
+line_len,line_len,Rope::line_len,direct,large
+grapheme_before,grapheme_boundary_before,,none,large
+grapheme_after,grapheme_boundary_after,,none,large
+grapheme_is_boundary,is_grapheme_boundary,,none,large
+range_byte_to_utf16,convert_range,two Rope::offset_to_offset_utf16 calls,adapter,large
+range_utf16_to_byte,convert_range,two Rope::offset_utf16_to_offset calls,adapter,large
+range_byte_to_utf32,convert_range,,none,large
+range_utf32_to_byte,convert_range,,none,large
+range_utf16_to_utf32,convert_range,,none,large
+range_utf32_to_utf16,convert_range,,none,large
+range_byte_to_byte,convert_range,,none,large
+range_utf16_to_utf16,convert_range,,none,large
+range_utf32_to_utf32,convert_range,,none,large
+range_byte_to_utf8,convert_range,,none,large
+range_utf8_to_byte,convert_range,,none,large
+range_utf8_to_utf8,convert_range,,none,large
+range_utf8_to_utf16,convert_range,two Rope::offset_to_offset_utf16 calls,adapter,large
+range_utf16_to_utf8,convert_range,two Rope::offset_utf16_to_offset calls,adapter,large
+range_utf8_to_utf32,convert_range,,none,large
+range_utf32_to_utf8,convert_range,,none,large
+newline_count_in,newline_count_in,difference of Rope::offset_to_point rows,adapter,large
+newline_count_in_short,newline_count_in,difference of Rope::offset_to_point rows,adapter,large
+tab_count_in,tab_count_in,scan Rope::bytes_in_range,adapter,large
+chunks_short,chunks_in_range,Rope::chunks_in_range,direct,large
+reverse_chunks_short,reversed_chunks_in_range,Rope::reversed_chunks_in_range,direct,large
+string_short,string_in_range,collect Rope::chunks_in_range,adapter,large
+bytes_short,bytes_in_range,flatten Rope::bytes_in_range,adapter,large
+reverse_bytes_short,reversed_bytes_in_range,reverse each Rope::reversed_bytes_in_range chunk,adapter,large
+chars_short,chars_in_range,flatten chars from Rope::chunks_in_range,adapter,large
+reverse_chars_short,reversed_chars_in_range,reverse chars in Rope::reversed_chunks_in_range,adapter,large
+chunks_cross_chunk,chunks_in_range,Rope::chunks_in_range,direct,large
+reverse_chunks_cross_chunk,reversed_chunks_in_range,Rope::reversed_chunks_in_range,direct,large
+string_cross_chunk,string_in_range,collect Rope::chunks_in_range,adapter,large
+bytes_cross_chunk,bytes_in_range,flatten Rope::bytes_in_range,adapter,large
+reverse_bytes_cross_chunk,reversed_bytes_in_range,reverse each Rope::reversed_bytes_in_range chunk,adapter,large
+chars_cross_chunk,chars_in_range,flatten chars from Rope::chunks_in_range,adapter,large
+reverse_chars_cross_chunk,reversed_chars_in_range,reverse chars in Rope::reversed_chunks_in_range,adapter,large
+prefix_512,starts_with,Rope::starts_with,direct,large
+suffix_512,ends_with,Rope::ends_with,direct,large
+edge_empty_construct,from_text,Rope::from,direct,edge
+edge_empty_substring,substring,Rope::slice,direct,edge
+edge_empty_chars,chars_in_range,flatten chars from Rope::chunks_in_range,adapter,edge
+edge_empty_insert,insert,clone then Rope::replace empty range,adapter,edge
+edge_empty_equal_snapshot,PartialEq,flattened byte iterator equality,adapter,edge
+edge_empty_equal_distinct,PartialEq,flattened byte iterator equality of independently built ropes,adapter,edge
+edge_small_construct,from_text,Rope::from,direct,edge
+edge_small_substring,substring,Rope::slice,direct,edge
+edge_small_chars,chars_in_range,flatten chars from Rope::chunks_in_range,adapter,edge
+edge_small_insert,insert,clone then Rope::replace empty range,adapter,edge
+edge_small_equal_snapshot,PartialEq,flattened byte iterator equality,adapter,edge
+edge_small_equal_distinct,PartialEq,flattened byte iterator equality of independently built ropes,adapter,edge
+edge_newline_free_construct,from_text,Rope::from,direct,edge
+edge_newline_free_substring,substring,Rope::slice,direct,edge
+edge_newline_free_chars,chars_in_range,flatten chars from Rope::chunks_in_range,adapter,edge
+edge_newline_free_insert,insert,clone then Rope::replace empty range,adapter,edge
+edge_newline_free_equal_snapshot,PartialEq,flattened byte iterator equality,adapter,edge
+edge_newline_free_equal_distinct,PartialEq,flattened byte iterator equality of independently built ropes,adapter,edge
+edge_trailing_newline_construct,from_text,Rope::from,direct,edge
+edge_trailing_newline_substring,substring,Rope::slice,direct,edge
+edge_trailing_newline_chars,chars_in_range,flatten chars from Rope::chunks_in_range,adapter,edge
+edge_trailing_newline_insert,insert,clone then Rope::replace empty range,adapter,edge
+edge_trailing_newline_equal_snapshot,PartialEq,flattened byte iterator equality,adapter,edge
+edge_trailing_newline_equal_distinct,PartialEq,flattened byte iterator equality of independently built ropes,adapter,edge
+edge_crlf_construct,from_text,Rope::from,direct,edge
+edge_crlf_substring,substring,Rope::slice,direct,edge
+edge_crlf_chars,chars_in_range,flatten chars from Rope::chunks_in_range,adapter,edge
+edge_crlf_insert,insert,clone then Rope::replace empty range,adapter,edge
+edge_crlf_equal_snapshot,PartialEq,flattened byte iterator equality,adapter,edge
+edge_crlf_equal_distinct,PartialEq,flattened byte iterator equality of independently built ropes,adapter,edge
+edge_chunk_seam_construct,from_text,Rope::from,direct,edge
+edge_chunk_seam_substring,substring,Rope::slice,direct,edge
+edge_chunk_seam_chars,chars_in_range,flatten chars from Rope::chunks_in_range,adapter,edge
+edge_chunk_seam_insert,insert,clone then Rope::replace empty range,adapter,edge
+edge_chunk_seam_equal_snapshot,PartialEq,flattened byte iterator equality,adapter,edge
+edge_chunk_seam_equal_distinct,PartialEq,flattened byte iterator equality of independently built ropes,adapter,edge

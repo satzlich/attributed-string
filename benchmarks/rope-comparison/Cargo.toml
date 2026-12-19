@@ -1,0 +1,15 @@
+[package]
+name = "rope-comparison"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+attributed-string = { path = "../.." }
+unicode-segmentation = "=1.13.3"
+zed-rope = { path = "zed-rope" }
+
+[profile.release]
+debug = 1
