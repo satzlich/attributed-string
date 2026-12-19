@@ -248,6 +248,12 @@ fn clipping_reports_character_interior_offsets() {
     let _ = text.reversed_chunks_in_range(ByteOffset(2)..ByteOffset(2));
     assert_eq!(REPORTED.get(), 2);
     REPORTED.set(0);
+    let _ = text.chars_in_range(ByteOffset(2)..ByteOffset(2));
+    assert_eq!(REPORTED.get(), 2);
+    REPORTED.set(0);
+    let _ = text.reversed_chars_in_range(ByteOffset(2)..ByteOffset(2));
+    assert_eq!(REPORTED.get(), 2);
+    REPORTED.set(0);
     let multi_chunk = BigString::<Off, Off>::from_text(&format!("{}😀", "a".repeat(126)));
     let _ = multi_chunk.chunks_in_range(ByteOffset(0)..ByteOffset(127));
     assert_eq!(REPORTED.get(), 1);
@@ -263,6 +269,57 @@ fn clipping_reports_character_interior_offsets() {
     REPORTED.set(0);
     assert_eq!(text.string_in_range(ByteOffset(2)..ByteOffset(2)), "");
     assert_eq!(REPORTED.get(), 2);
+}
+
+#[test]
+fn zero_range_iterators_validate_and_stay_empty() {
+    let text = BigString::<On, On>::from_text("");
+    let mut chars = text.chars_in_range(ByteOffset(0)..ByteOffset(0));
+    assert_eq!(chars.next(), None);
+    assert_eq!(chars.next(), None);
+    assert_eq!(
+        text.reversed_chars_in_range(Utf16Offset(0)..Utf16Offset(0))
+            .count(),
+        0
+    );
+    assert_eq!(
+        text.chunks_in_range(Utf16Offset(0)..Utf16Offset(0)).count(),
+        0
+    );
+    assert_eq!(
+        text.reversed_chunks_in_range(ByteOffset(0)..ByteOffset(0))
+            .count(),
+        0
+    );
+    assert!(
+        std::panic::catch_unwind(|| {
+            let _ = text.chars_in_range(ByteOffset(0)..ByteOffset(1));
+        })
+        .is_err()
+    );
+    assert!(
+        std::panic::catch_unwind(|| {
+            let _ = text.reversed_chunks_in_range(Utf16Offset(1)..Utf16Offset(1));
+        })
+        .is_err()
+    );
+    assert!(
+        std::panic::catch_unwind(|| {
+            let _ = text.chunks_in_range(ByteOffset(1)..ByteOffset(0));
+        })
+        .is_err()
+    );
+
+    let text = BigString::<On, On>::from_text("😀x");
+    assert_eq!(
+        text.chars_in_range(Utf16Offset(0)..Utf16Offset(1)).count(),
+        0
+    );
+    assert_eq!(
+        text.reversed_chunks_in_range(ByteOffset(0)..ByteOffset(0))
+            .count(),
+        0
+    );
 }
 
 #[test]

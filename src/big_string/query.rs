@@ -204,8 +204,16 @@ impl<'a, N: Counter, T: Counter> RangeChunks<'a, N, T> {
         }
     }
 
-    /// Positions the cursor and clips text range endpoints to character boundaries.
+    /// Clips text range endpoints and positions the cursor unless the range starts and ends at zero.
     fn new_text(text: &'a BigString<N, T>, range: Range<usize>, reverse: bool) -> Self {
+        if range.start == 0 && range.end == 0 {
+            // Zero is a character boundary, and an empty range never accesses the unseeked cursor.
+            return Self {
+                cursor: text.0.cursor::<ByteOffset>(()),
+                range,
+                reverse,
+            };
+        }
         let mut result = Self::new(text, range, reverse);
         let boundary = |position| {
             let boundaries = match result.cursor.item() {
