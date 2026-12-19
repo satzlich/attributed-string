@@ -81,7 +81,8 @@ fn clipping_reports_character_interior_offsets() {
         }
         fn log(&self, record: &log::Record<'_>) {
             if self.enabled(record.metadata())
-                && record.args().to_string().contains("byte offset 2")
+                && (record.args().to_string().contains("byte offset 2")
+                    || record.args().to_string().contains("byte offset 127"))
             {
                 REPORTED.set(REPORTED.get() + 1);
             }
@@ -103,6 +104,19 @@ fn clipping_reports_character_interior_offsets() {
     assert_eq!(REPORTED.get(), 1);
     REPORTED.set(0);
     let _ = text.chunks_in_range(ByteOffset(2)..ByteOffset(4));
+    assert_eq!(REPORTED.get(), 1);
+    REPORTED.set(0);
+    let _ = text.chunks_in_range(ByteOffset(2)..ByteOffset(2));
+    assert_eq!(REPORTED.get(), 2);
+    REPORTED.set(0);
+    let _ = text.reversed_chunks_in_range(ByteOffset(2)..ByteOffset(2));
+    assert_eq!(REPORTED.get(), 2);
+    REPORTED.set(0);
+    let multi_chunk = BigString::<Off, Off>::from_text(&format!("{}😀", "a".repeat(126)));
+    let _ = multi_chunk.chunks_in_range(ByteOffset(0)..ByteOffset(127));
+    assert_eq!(REPORTED.get(), 1);
+    REPORTED.set(0);
+    let _ = multi_chunk.reversed_chunks_in_range(ByteOffset(127)..ByteOffset(130));
     assert_eq!(REPORTED.get(), 1);
     REPORTED.set(0);
     assert_eq!(text.string_in_range(ByteOffset(2)..ByteOffset(4)), "");
@@ -219,6 +233,60 @@ fn text_queries_match_flat_ranges_and_chunk_boundaries() {
     assert!(
         std::panic::catch_unwind(|| tree.string_in_range(ByteOffset(2)..ByteOffset(1))).is_err()
     );
+}
+
+#[test]
+fn ranged_iterators_preserve_mixed_metric_policies() {
+    fn check<N: attributed_string::Counter, T: attributed_string::Counter>() {
+        let text = format!("{}😀{}🚀", "a".repeat(126), "b".repeat(130));
+        let tree = BigString::<N, T>::from_text(&text);
+        for (start, end) in [(0, 127), (127, 128), (127, 260), (126, text.len())] {
+            let mut first = start;
+            while !text.is_char_boundary(first) {
+                first += 1;
+            }
+            let mut last = end;
+            while !text.is_char_boundary(last) {
+                last -= 1;
+            }
+            let expected = &text[first..last.max(first)];
+            let range = ByteOffset(start)..ByteOffset(end);
+            assert_eq!(
+                tree.chunks_in_range(range.clone()).collect::<String>(),
+                expected
+            );
+            assert_eq!(
+                tree.reversed_chunks_in_range(range.clone())
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .rev()
+                    .collect::<String>(),
+                expected
+            );
+            assert_eq!(
+                tree.reversed_bytes_in_range(range).collect::<Vec<_>>(),
+                text.as_bytes()[start..end]
+                    .iter()
+                    .rev()
+                    .copied()
+                    .collect::<Vec<_>>()
+            );
+        }
+        assert_eq!(
+            tree.chunks_in_range(Utf16Offset(126)..Utf16Offset(128))
+                .collect::<String>(),
+            "😀"
+        );
+        assert_eq!(
+            tree.reversed_chunks_in_range(Utf32Offset(126)..Utf32Offset(127))
+                .collect::<String>(),
+            "😀"
+        );
+    }
+
+    check::<On, On>();
+    check::<On, Off>();
+    check::<Off, On>();
 }
 
 #[test]

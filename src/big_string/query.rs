@@ -182,7 +182,7 @@ impl<N: Counter, T: Counter> BigString<N, T> {
 
 /// Traverses the overlapping portions of chunks within a byte range.
 struct RangeChunks<'a, N: Counter, T: Counter> {
-    cursor: Cursor<'a, 'static, Chunk<N, T>, TextSummary<N, T>>,
+    cursor: Cursor<'a, 'static, Chunk<N, T>, ByteOffset>,
     range: Range<usize>,
     reverse: bool,
 }
@@ -190,13 +190,13 @@ struct RangeChunks<'a, N: Counter, T: Counter> {
 impl<'a, N: Counter, T: Counter> RangeChunks<'a, N, T> {
     /// Positions the cursor at the first chunk in the requested direction.
     fn new(text: &'a BigString<N, T>, range: Range<usize>, reverse: bool) -> Self {
-        let mut cursor = text.0.cursor::<TextSummary<N, T>>(());
+        let mut cursor = text.0.cursor::<ByteOffset>(());
         let (position, bias) = if reverse {
             (range.end, Bias::Left)
         } else {
             (range.start, Bias::Right)
         };
-        cursor.seek(&BytePosition(position), bias);
+        cursor.seek(&ByteOffset(position), bias);
         Self {
             cursor,
             range,
@@ -210,10 +210,10 @@ impl<'a, N: Counter, T: Counter> RangeChunks<'a, N, T> {
         let boundary = |position| {
             let boundaries = match result.cursor.item() {
                 Some(chunk)
-                    if position >= result.cursor.start().bytes
-                        && position <= result.cursor.end().bytes =>
+                    if position >= result.cursor.start().0
+                        && position <= result.cursor.start().0 + chunk.text.len() =>
                 {
-                    BigString::chunk_char_boundaries(chunk, result.cursor.start().bytes, position)
+                    BigString::chunk_char_boundaries(chunk, result.cursor.start().0, position)
                 }
                 _ => text.char_boundaries_unlogged(position),
             };
@@ -223,9 +223,9 @@ impl<'a, N: Counter, T: Counter> RangeChunks<'a, N, T> {
         let end = boundary(result.range.end).0.max(start);
         result.range = start..end;
         if !result.range.is_empty() && result.cursor.item().is_some() {
-            if reverse && end <= result.cursor.start().bytes {
+            if reverse && end <= result.cursor.start().0 {
                 result.cursor.prev();
-            } else if !reverse && start >= result.cursor.end().bytes {
+            } else if !reverse && start >= result.cursor.end().0 {
                 result.cursor.next();
             }
         }
@@ -238,8 +238,8 @@ impl<'a, N: Counter, T: Counter> RangeChunks<'a, N, T> {
             return None;
         }
         let chunk = self.cursor.item()?;
-        let start = self.cursor.start().bytes;
-        let end = self.cursor.end().bytes;
+        let start = self.cursor.start().0;
+        let end = start + chunk.text.len();
         if start >= self.range.end || end <= self.range.start {
             return None;
         }

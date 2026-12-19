@@ -2,7 +2,7 @@
 //! Offsets are relative to a particular text revision.
 
 use std::{cmp::Ordering, ops::Range};
-use sum_tree::{Bias, SeekTarget};
+use sum_tree::{Bias, Dimension, SeekTarget};
 
 use super::{BigString, Counter, TextSummary};
 
@@ -79,6 +79,16 @@ offset_type!(
     Utf32,
     "An offset measured in Unicode scalar values."
 );
+
+impl<'a, N: Counter, T: Counter> Dimension<'a, TextSummary<N, T>> for ByteOffset {
+    fn zero(_: ()) -> Self {
+        Self(0)
+    }
+
+    fn add_summary(&mut self, summary: &'a TextSummary<N, T>, _: ()) {
+        self.0 += summary.bytes;
+    }
+}
 
 /// A seek target measured in the requested coordinate system.
 struct OffsetPosition<O>(O);
