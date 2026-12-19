@@ -6,8 +6,7 @@ use sum_tree::{Bias, Dimension, SeekTarget};
 
 use super::{BigString, Counter, TextSummary};
 
-/// The measurement used to locate an offset in tree summaries.
-#[doc(hidden)]
+/// The unit used to measure a text offset.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum OffsetUnit {
     /// UTF-8 bytes.
@@ -30,7 +29,10 @@ impl OffsetUnit {
 }
 
 /// A typed offset in one of the supported text coordinate systems.
-pub trait TextOffset: sealed::Sealed + Copy + Ord {
+///
+/// Implementations must measure values in `UNIT`, preserve every `usize` through
+/// `new(value).value()`, and order offsets by their `value()`.
+pub trait TextOffset: Copy + Ord {
     /// The coordinate system of this offset.
     const UNIT: OffsetUnit;
 
@@ -41,17 +43,11 @@ pub trait TextOffset: sealed::Sealed + Copy + Ord {
     fn value(self) -> usize;
 }
 
-mod sealed {
-    pub trait Sealed {}
-}
-
 macro_rules! offset_type {
     ($name:ident, $unit:ident, $doc:literal) => {
         #[doc = $doc]
         #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
         pub struct $name(pub usize);
-
-        impl sealed::Sealed for $name {}
 
         impl TextOffset for $name {
             const UNIT: OffsetUnit = OffsetUnit::$unit;

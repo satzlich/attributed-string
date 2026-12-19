@@ -1,4 +1,45 @@
-use attributed_string::{BigString, ByteOffset, Off, On, Utf16Offset, Utf32Offset};
+use attributed_string::{
+    BigString, ByteOffset, Off, OffsetUnit, On, TextOffset, Utf16Offset, Utf32Offset,
+};
+
+#[test]
+fn custom_text_offsets_work_with_public_apis() {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+    struct CustomUtf16(usize);
+
+    impl TextOffset for CustomUtf16 {
+        const UNIT: OffsetUnit = OffsetUnit::Utf16;
+
+        fn new(value: usize) -> Self {
+            Self(value)
+        }
+
+        fn value(self) -> usize {
+            self.0
+        }
+    }
+
+    let text = BigString::<Off, Off>::from_text("a😀z");
+    assert_eq!(
+        text.convert_offset::<_, CustomUtf16>(ByteOffset(5)),
+        CustomUtf16(3)
+    );
+    assert_eq!(
+        text.convert_offset::<_, Utf16Offset>(CustomUtf16(2)),
+        Utf16Offset(2)
+    );
+    assert_eq!(
+        text.chunks_in_range(CustomUtf16(1)..CustomUtf16(3))
+            .collect::<String>(),
+        "😀"
+    );
+    assert!(
+        std::panic::catch_unwind(|| text.string_in_range(CustomUtf16(3)..CustomUtf16(1))).is_err()
+    );
+    assert!(
+        std::panic::catch_unwind(|| text.convert_offset::<_, ByteOffset>(CustomUtf16(5))).is_err()
+    );
+}
 
 #[test]
 fn public_edits_and_coordinates_preserve_snapshots() {
