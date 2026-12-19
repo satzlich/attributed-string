@@ -11,7 +11,6 @@ pub(crate) mod metrics;
 mod query;
 
 use coordinates::{ByteOffset, TextOffset};
-use edit::BytePosition;
 use metrics::{Counter, Off};
 
 /// Persistent UTF-8 text backed by a sum tree; edits leave the original snapshot unchanged.
@@ -165,7 +164,7 @@ impl<N: Counter, T: Counter> BigString<N, T> {
     fn chunk_at(&self, position: usize) -> (usize, &str) {
         let (start, _, chunk) =
             self.0
-                .find::<TextSummary<N, T>, _>((), &BytePosition(position), Bias::Right);
+                .find::<TextSummary<N, T>, _>((), &ByteOffset(position), Bias::Right);
         match chunk {
             Some(chunk) => (start.bytes, chunk.text.as_str()),
             None => (position, ""),
@@ -176,7 +175,7 @@ impl<N: Counter, T: Counter> BigString<N, T> {
     fn chunk_ending_at(&self, position: usize) -> (usize, &str) {
         let (start, _, chunk) =
             self.0
-                .find::<TextSummary<N, T>, _>((), &BytePosition(position), Bias::Left);
+                .find::<TextSummary<N, T>, _>((), &ByteOffset(position), Bias::Left);
         (
             start.bytes,
             chunk.expect("byte position in range").text.as_str(),

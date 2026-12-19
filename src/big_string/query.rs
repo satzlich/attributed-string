@@ -3,16 +3,16 @@
 use std::ops::Range;
 use sum_tree::{Bias, Cursor};
 
-use super::{BigString, ByteOffset, Chunk, Counter, TextOffset, TextSummary, edit::BytePosition};
+use super::{BigString, ByteOffset, Chunk, Counter, TextOffset, TextSummary};
 
 impl<N: Counter, T: Counter> BigString<N, T> {
     /// Returns the byte at an in-bounds byte offset.
     /// Panics if the offset is at or beyond the end.
     pub fn byte_at(&self, offset: ByteOffset) -> u8 {
         assert!(offset.0 < self.len_bytes(), "byte offset out of bounds");
-        let (start, _, chunk) =
-            self.0
-                .find::<TextSummary<N, T>, _>((), &BytePosition(offset.0), Bias::Right);
+        let (start, _, chunk) = self
+            .0
+            .find::<TextSummary<N, T>, _>((), &offset, Bias::Right);
         chunk.expect("byte offset in range").text.as_bytes()[offset.0 - start.bytes]
     }
 
@@ -97,7 +97,7 @@ impl<N: Counter, T: Counter> BigString<N, T> {
         }
 
         let mut cursor = self.0.cursor::<TextSummary<N, T>>(());
-        cursor.seek(&BytePosition(range.start), Bias::Right);
+        cursor.seek(&ByteOffset(range.start), Bias::Right);
         let chunk = cursor.item().expect("nonempty range starts in a chunk");
         let start = Self::report_char_boundaries(
             range.start,

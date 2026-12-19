@@ -86,6 +86,14 @@ impl<'a, N: Counter, T: Counter> Dimension<'a, TextSummary<N, T>> for ByteOffset
     }
 }
 
+impl<'a, N: Counter, T: Counter> SeekTarget<'a, TextSummary<N, T>, TextSummary<N, T>>
+    for ByteOffset
+{
+    fn cmp(&self, location: &TextSummary<N, T>, _: ()) -> Ordering {
+        self.0.cmp(&location.bytes)
+    }
+}
+
 impl<N: Counter, T: Counter> BigString<N, T> {
     /// Converts an in-bounds offset, flooring character-interior positions unless the units match.
     /// Panics if the offset exceeds the length in its source unit.

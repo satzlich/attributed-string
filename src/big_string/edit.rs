@@ -1,8 +1,8 @@
 //! Persistent slicing and editing operations.
 
 use arrayvec::ArrayVec;
-use std::{cmp::Ordering, ops::Range};
-use sum_tree::{Bias, SeekTarget, SumTree};
+use std::ops::Range;
+use sum_tree::{Bias, SumTree};
 
 use super::{
     BigString, ByteOffset, CHUNK_BYTES, Chunk, Counter, MIN_CHUNK_BYTES, TextOffset, TextSummary,
@@ -26,7 +26,7 @@ impl<N: Counter, T: Counter> BigString<N, T> {
         if range.len() <= CHUNK_BYTES && range.start < text_len {
             let (start, end, chunk) =
                 self.0
-                    .find::<TextSummary<N, T>, _>((), &BytePosition(range.start), Bias::Right);
+                    .find::<TextSummary<N, T>, _>((), &ByteOffset(range.start), Bias::Right);
             let chunk = chunk.expect("in-bounds offset must have a chunk");
             // Complete chunks remain on the sharing-preserving slice path.
             if range.end <= end.bytes && (range.start != start.bytes || range.end != end.bytes) {
@@ -68,7 +68,7 @@ impl<N: Counter, T: Counter> BigString<N, T> {
         }
         // Reuse the cursor so the prefix and suffix share unchanged subtrees.
         let mut cursor = self.0.cursor::<TextSummary<N, T>>(());
-        let mut result = Self(cursor.slice(&BytePosition(range.start), Bias::Right));
+        let mut result = Self(cursor.slice(&ByteOffset(range.start), Bias::Right));
         if let Some(chunk) = cursor.item() {
             let prefix = range.start - cursor.start().bytes;
             if prefix != 0 {
@@ -78,7 +78,7 @@ impl<N: Counter, T: Counter> BigString<N, T> {
             }
         }
 
-        cursor.seek_forward(&BytePosition(range.end), Bias::Right);
+        cursor.seek_forward(&ByteOffset(range.end), Bias::Right);
         let mut suffix = SumTree::new(());
         if let Some(chunk) = cursor.item() {
             let offset = range.end - cursor.start().bytes;
@@ -123,7 +123,7 @@ impl<N: Counter, T: Counter> BigString<N, T> {
         }
         let (start, end, chunk) =
             self.0
-                .find::<TextSummary<N, T>, _>((), &BytePosition(range.start), Bias::Right);
+                .find::<TextSummary<N, T>, _>((), &ByteOffset(range.start), Bias::Right);
         let chunk = chunk.expect("in-bounds offset must have a chunk");
         if range.end > end.bytes {
             return None;
@@ -148,7 +148,7 @@ impl<N: Counter, T: Counter> BigString<N, T> {
             .expect("replacement fits in chunk");
 
         let mut cursor = self.0.cursor::<TextSummary<N, T>>(());
-        let mut result = Self(cursor.slice(&BytePosition(range.start), Bias::Right));
+        let mut result = Self(cursor.slice(&ByteOffset(range.start), Bias::Right));
         if !bytes.is_empty() {
             result.append_compacted(Self(SumTree::from_item(Chunk::new(&bytes), ())));
         }
@@ -189,7 +189,7 @@ impl<N: Counter, T: Counter> BigString<N, T> {
         }
         let (start, _, chunk) =
             self.0
-                .find::<TextSummary<N, T>, _>((), &BytePosition(position), Bias::Right);
+                .find::<TextSummary<N, T>, _>((), &ByteOffset(position), Bias::Right);
         let chunk = chunk.expect("in-bounds offset must have a chunk");
         Self::chunk_char_boundaries(chunk, start.bytes, position)
     }
@@ -228,7 +228,7 @@ impl<N: Counter, T: Counter> BigString<N, T> {
         }
 
         let mut cursor = self.0.cursor::<TextSummary<N, T>>(());
-        cursor.seek(&BytePosition(range.start), Bias::Right);
+        cursor.seek(&ByteOffset(range.start), Bias::Right);
         let mut result = SumTree::new(());
         let chunk = cursor.item().expect("nonempty slice must start in a chunk");
         let start = range.start - cursor.start().bytes;
@@ -242,7 +242,7 @@ impl<N: Counter, T: Counter> BigString<N, T> {
         }
 
         // Share complete interior subtrees between the edge fragments.
-        result.append(cursor.slice(&BytePosition(range.end), Bias::Right), ());
+        result.append(cursor.slice(&ByteOffset(range.end), Bias::Right), ());
         if let Some(chunk) = cursor.item() {
             let remaining = range.end - cursor.start().bytes;
             if remaining != 0 {
@@ -284,7 +284,7 @@ impl<N: Counter, T: Counter> BigString<N, T> {
         self.0
             .update_last(|last| *last = Chunk::new(&seam[..split]), ());
         let mut cursor = other.0.cursor::<TextSummary<N, T>>(());
-        cursor.seek(&BytePosition(right_len), Bias::Right);
+        cursor.seek(&ByteOffset(right_len), Bias::Right);
         while split < seam.len() {
             let mut end = if seam.len() - split <= CHUNK_BYTES {
                 seam.len()
@@ -299,18 +299,6 @@ impl<N: Counter, T: Counter> BigString<N, T> {
         }
         let suffix = cursor.suffix();
         self.append_compacted(Self(suffix));
-    }
-}
-
-/// A byte offset used to seek within a text summary.
-#[derive(Clone, Copy)]
-pub(super) struct BytePosition(pub(super) usize);
-
-impl<'a, N: Counter, T: Counter> SeekTarget<'a, TextSummary<N, T>, TextSummary<N, T>>
-    for BytePosition
-{
-    fn cmp(&self, location: &TextSummary<N, T>, _: ()) -> Ordering {
-        self.0.cmp(&location.bytes)
     }
 }
 

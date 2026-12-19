@@ -5,7 +5,7 @@ use sum_tree::{Bias, SeekTarget};
 
 use super::{
     BigString, ByteOffset, Chunk, TextOffset, TextSummary, coordinates::select_bit,
-    edit::BytePosition, pack_byte_high_bits,
+    pack_byte_high_bits,
 };
 
 /// Disables an optional metric.
@@ -194,7 +194,7 @@ impl<N: Counter, T: Counter> BigString<N, T> {
         }
         let (start, _, chunk) =
             self.0
-                .find::<TextSummary<N, T>, _>((), &BytePosition(offset), Bias::Right);
+                .find::<TextSummary<N, T>, _>((), &ByteOffset(offset), Bias::Right);
         let chunk = chunk.expect("in-bounds offset must have a chunk");
         let local = offset - start.bytes;
         count(start) + (bitmap(chunk) & low_bits(local)).count_ones() as usize
@@ -213,7 +213,7 @@ impl<N: Counter, T: Counter> BigString<N, T> {
 
         let (start_summary, _, start_chunk) =
             self.0
-                .find::<TextSummary<N, T>, _>((), &BytePosition(range.start), Bias::Right);
+                .find::<TextSummary<N, T>, _>((), &ByteOffset(range.start), Bias::Right);
         let start_chunk = start_chunk.expect("nonempty range starts in a chunk");
         let start_local = range.start - start_summary.bytes;
         if range.end <= start_summary.bytes + start_chunk.text.len() {
