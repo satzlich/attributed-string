@@ -50,6 +50,9 @@ cargo +1.90 check
 cargo +1.90 test
 ```
 
+For the optional Zed Rope comparison, see the
+[benchmark harness](benchmarks/rope-comparison/README.md).
+
 Generate documentation for this crate, including private items, with
 `./scripts/generate-doc.sh`. The output is in `target/doc/attributed_string/`.
 
