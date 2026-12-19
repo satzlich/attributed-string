@@ -36,16 +36,13 @@ pub struct Off;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct On;
 
-mod sealed {
-    pub trait Sealed {}
-}
-
-impl sealed::Sealed for Off {}
-impl sealed::Sealed for On {}
-
 /// Defines storage and accumulation for an enabled or disabled count.
-#[doc(hidden)]
-pub trait Counter: sealed::Sealed + Copy + Debug + Default + Eq {
+///
+/// `Storage::default()` must be an identity for `add`, which must be associative
+/// and combine counts consistently across chunks. Enabled implementations must
+/// count occurrences of the selected byte. Metric query methods are available
+/// when the corresponding policy is [`On`].
+pub trait Counter: Copy + Debug + Default + Eq {
     /// The count's storage, or a zero-sized value when disabled.
     type Storage: Copy + Debug + Default + Eq;
     /// The chunk bitmap, or a zero-sized value when disabled.

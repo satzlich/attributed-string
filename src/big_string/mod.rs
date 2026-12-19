@@ -134,6 +134,8 @@ impl<N: Counter, T: Counter> Item for Chunk<N, T> {
 
 /// Persistent UTF-8 text backed by a sum tree; edits leave the original snapshot unchanged.
 /// `N` and `T` independently enable newline and tab counts using [`On`](metrics::On) or [`Off`].
+/// Custom [`Counter`] policies may be used, but metric query methods require the relevant
+/// policy to be `On`.
 #[derive(Clone, Debug)]
 pub struct BigString<N: Counter = Off, T: Counter = Off>(SumTree<Chunk<N, T>>);
 

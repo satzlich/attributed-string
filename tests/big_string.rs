@@ -1,6 +1,40 @@
 use attributed_string::{
-    BigString, ByteOffset, Off, OffsetUnit, On, TextOffset, Utf8Offset, Utf16Offset, Utf32Offset,
+    BigString, ByteOffset, Counter, Off, OffsetUnit, On, TextOffset, Utf8Offset, Utf16Offset,
+    Utf32Offset,
 };
+
+#[test]
+fn custom_counter_policies_work_with_public_apis() {
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    struct CustomCounter;
+
+    impl Counter for CustomCounter {
+        type Storage = usize;
+        type Bitmap = u128;
+
+        fn bitmap(text: &[u8], byte: u8) -> Self::Bitmap {
+            On::bitmap(text, byte)
+        }
+
+        fn count(bitmap: Self::Bitmap) -> Self::Storage {
+            On::count(bitmap)
+        }
+
+        fn add(total: &mut Self::Storage, other: Self::Storage) {
+            On::add(total, other);
+        }
+    }
+
+    let text = "a\n😀\t".repeat(100);
+    let lines = BigString::<On, CustomCounter>::from_text(&text);
+    let tabs = BigString::<CustomCounter, On>::from_text(&text);
+    assert_eq!(lines.newline_count(), 100);
+    assert_eq!(tabs.tab_count(), 100);
+    assert_eq!(lines.len_utf16(), text.encode_utf16().count());
+    let edited = tabs.insert(ByteOffset(0), &BigString::from_text("\t"));
+    assert_eq!(edited.tab_count(), 101);
+    assert_eq!(tabs.tab_count(), 100);
+}
 
 #[test]
 fn custom_text_offsets_work_with_public_apis() {
