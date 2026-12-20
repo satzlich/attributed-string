@@ -9,6 +9,63 @@ use super::{
 };
 
 impl<N: Counter, T: Counter> BigString<N, T> {
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "used by attributed-string wrapper stages after shared normalization"
+        )
+    )]
+    /// Converts and inward-clips a typed range for reads and slicing.
+    /// Panics if the range is reversed or out of bounds.
+    pub(crate) fn normalize_query_range<O: TextOffset>(
+        &self,
+        range: Range<O>,
+    ) -> Range<ByteOffset> {
+        let range = self.convert_range::<O, ByteOffset>(range);
+        let range = self.clip_text_range(range.start.0..range.end.0);
+        ByteOffset(range.start)..ByteOffset(range.end)
+    }
+
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "used by attributed-string wrapper stages after shared normalization"
+        )
+    )]
+    /// Converts and outward-clips a typed range for edits.
+    /// Panics if the range is reversed or out of bounds.
+    pub(crate) fn normalize_edit_range<O: TextOffset>(&self, range: Range<O>) -> Range<ByteOffset> {
+        let range = self.convert_range::<O, ByteOffset>(range);
+        let start = Self::report_char_boundaries(
+            range.start.0,
+            self.char_boundaries_unlogged(range.start.0),
+        )
+        .0;
+        let end =
+            Self::report_char_boundaries(range.end.0, self.char_boundaries_unlogged(range.end.0)).1;
+        ByteOffset(start)..ByteOffset(end)
+    }
+
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "used by attributed-string wrapper stages after shared normalization"
+        )
+    )]
+    /// Converts and floors a typed point to the containing scalar boundary.
+    /// Panics if the point is at or beyond the end or out of bounds.
+    pub(crate) fn normalize_point<O: TextOffset>(&self, position: O) -> ByteOffset {
+        let position = self.convert_offset::<O, ByteOffset>(position);
+        assert!(
+            position.0 < self.len_bytes(),
+            "point is at or beyond the end"
+        );
+        ByteOffset(self.char_boundaries_unlogged(position.0).0)
+    }
+
     /// Returns a persistent slice of a half-open range, logging via `log` and clipping interior
     /// byte endpoints inward.
     /// Panics if the range is reversed or out of bounds.
@@ -158,14 +215,14 @@ impl<N: Counter, T: Counter> BigString<N, T> {
     }
 
     /// Clips a validated byte range inward to character boundaries.
-    pub(super) fn clip_text_range(&self, range: Range<usize>) -> Range<usize> {
+    pub(crate) fn clip_text_range(&self, range: Range<usize>) -> Range<usize> {
         let start = self.char_boundaries(range.start).1;
         let end = self.char_boundaries(range.end).0.max(start);
         start..end
     }
 
     /// Reports an interior byte position and returns its surrounding boundaries.
-    pub(super) fn report_char_boundaries(
+    pub(crate) fn report_char_boundaries(
         position: usize,
         boundaries: (usize, usize),
     ) -> (usize, usize) {
@@ -183,7 +240,7 @@ impl<N: Counter, T: Counter> BigString<N, T> {
     }
 
     /// Finds the character boundaries surrounding a validated byte position.
-    pub(super) fn char_boundaries_unlogged(&self, position: usize) -> (usize, usize) {
+    pub(crate) fn char_boundaries_unlogged(&self, position: usize) -> (usize, usize) {
         if position == self.summary().bytes {
             return (position, position);
         }
@@ -195,7 +252,7 @@ impl<N: Counter, T: Counter> BigString<N, T> {
     }
 
     /// Finds the boundaries around a position within a chunk.
-    pub(super) fn chunk_char_boundaries(
+    pub(crate) fn chunk_char_boundaries(
         chunk: &Chunk<N, T>,
         start: usize,
         position: usize,

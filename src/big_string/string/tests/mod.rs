@@ -10,6 +10,36 @@ use super::{edit::result_length, *};
 type BigString = super::BigString;
 type Chunk = super::Chunk;
 
+#[test]
+fn shared_normalization_clips_queries_and_expands_edits() {
+    use super::super::coordinates::{Utf16Offset, Utf32Offset};
+
+    let text = BigString::from_text("a😀b");
+
+    assert_eq!(
+        text.normalize_query_range(ByteOffset(2)..ByteOffset(3)),
+        ByteOffset(5)..ByteOffset(5)
+    );
+    assert_eq!(
+        text.normalize_edit_range(ByteOffset(2)..ByteOffset(2)),
+        ByteOffset(1)..ByteOffset(5)
+    );
+    assert_eq!(
+        text.normalize_edit_range(ByteOffset(2)..ByteOffset(3)),
+        ByteOffset(1)..ByteOffset(5)
+    );
+    assert_eq!(
+        text.normalize_edit_range(Utf16Offset(2)..Utf16Offset(2)),
+        ByteOffset(1)..ByteOffset(1)
+    );
+    assert_eq!(text.normalize_point(ByteOffset(2)), ByteOffset(1));
+    assert_eq!(text.normalize_point(Utf16Offset(2)), ByteOffset(1));
+    assert_eq!(text.normalize_point(Utf32Offset(1)), ByteOffset(1));
+    assert!(
+        std::panic::catch_unwind(|| text.normalize_point(ByteOffset(text.len_bytes()))).is_err()
+    );
+}
+
 /// Identical text compares equal even when stored in different chunks.
 #[test]
 fn equality_ignores_chunk_boundaries() {
