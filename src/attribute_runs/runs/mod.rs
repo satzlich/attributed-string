@@ -4,7 +4,7 @@ use std::{marker::PhantomData, num::NonZeroUsize, ops::Range, sync::Arc};
 
 use sum_tree::SumTree;
 
-use super::{AttributeMap, NoProperties, PropertySet, run::Run, summary::RunSummary};
+use super::{AttributeMap, NoProperties, Property, PropertySet, run::Run, summary::RunSummary};
 use crate::ByteOffset;
 
 mod edit;

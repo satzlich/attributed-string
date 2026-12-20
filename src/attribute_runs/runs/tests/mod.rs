@@ -5,7 +5,7 @@ use std::{
 
 use sum_tree::{ContextLessSummary, SumTree};
 
-use super::{AttributeMap, AttributeRuns, NoProperties, Run};
+use super::{AttributeMap, AttributeRuns, NoProperties, Property, Run};
 use crate::attribute_runs::summary::RunSummary;
 
 mod edit;
