@@ -18,7 +18,7 @@ pub struct On;
 /// and combine counts consistently across chunks. Enabled implementations must
 /// count occurrences of the selected byte. Metric query methods are available
 /// when the corresponding policy is [`On`].
-pub trait Counter: Copy + Debug + Default + Eq {
+pub(crate) trait Counter: Copy + Debug + Default + Eq {
     /// The count's storage, or a zero-sized value when disabled.
     type Storage: Copy + Debug + Default + Eq;
     /// The chunk bitmap, or a zero-sized value when disabled.

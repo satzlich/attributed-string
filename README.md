@@ -35,8 +35,8 @@ With newline tracking, newline occurrences can be selected by index. Lines
 end before U+000A, and a trailing newline creates an empty final line. Tab
 occurrence selection requires tab tracking.
 
-Custom `Counter` policies can also be implemented. Newline and tab query
-methods remain available only when their corresponding policy is `On`.
+Newline and tab query methods remain available only when their corresponding
+policy is `On`.
 
 Grapheme boundary queries require an in-bounds UTF-8 character boundary;
 this precondition is not fully checked. They use extended

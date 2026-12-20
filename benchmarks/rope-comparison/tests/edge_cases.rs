@@ -1,8 +1,8 @@
-use attributed_string::{BigString, ByteOffset, Counter, Off, On, Utf8Offset, Utf16Offset};
+use attributed_string::{BigString, ByteOffset, On, Utf8Offset, Utf16Offset};
 use unicode_segmentation::UnicodeSegmentation;
 
-fn check_text<N: Counter, T: Counter>(text: &str) {
-    let big = BigString::<N, T>::from_text(text);
+fn check_text(text: &str) {
+    let big = BigString::<On, On>::from_text(text);
     assert_eq!(
         big.chunks().flatten().copied().collect::<Vec<_>>(),
         text.as_bytes()
@@ -74,7 +74,7 @@ fn check_text<N: Counter, T: Counter>(text: &str) {
             .collect::<Vec<_>>(),
         text.as_bytes()
     );
-    let suffix = BigString::<N, T>::from_text("😀");
+    let suffix = BigString::<On, On>::from_text("😀");
     let edited = big.concat(&suffix);
     assert_eq!(
         edited.chunks().flatten().copied().collect::<Vec<_>>(),
@@ -97,10 +97,7 @@ fn edge_corpora_and_metric_policies() {
         format!("a{}", "\u{301}".repeat(160)),
     ];
     for text in fixtures {
-        check_text::<Off, Off>(&text);
-        check_text::<On, Off>(&text);
-        check_text::<Off, On>(&text);
-        check_text::<On, On>(&text);
+        check_text(&text);
         let newline_only = BigString::<On, Off>::from_text(&text);
         let tab_only = BigString::<Off, On>::from_text(&text);
         assert_eq!(

@@ -1,7 +1,7 @@
 use std::hint::black_box;
 
 use attributed_string::{
-    BigString, ByteOffset, Counter, Off, On, Utf8Offset, Utf16Offset, Utf32Offset,
+    BigString, ByteOffset, On, Utf8Offset, Utf16Offset, Utf32Offset,
 };
 use unicode_segmentation::UnicodeSegmentation;
 use zed_rope::{Point as ZedPoint, Rope as Zed};
@@ -60,16 +60,12 @@ macro_rules! bench_ranges {
 }
 
 fn main() {
-    if std::env::var_os("BENCH_OFF").is_some() {
-        run::<Off, Off>();
-    } else {
-        run::<On, On>();
-    }
+    run();
 }
 
-fn run<N: Counter, T: Counter>() {
+fn run() {
     let text = common::text();
-    let big = BigString::<N, T>::from_text(&text);
+    let big = BigString::<On, On>::from_text(&text);
     let tracked = BigString::<On, On>::from_text(&text);
     let zed = Zed::from(text.as_str());
     let newlines: Vec<_> = text.match_indices('\n').map(|(i, _)| i).collect();
@@ -97,7 +93,7 @@ fn run<N: Counter, T: Counter>() {
     assert_eq!(zed.summary().len_utf16.0, count);
     assert_eq!(zed.summary().chars, scalars);
     assert!(!big.is_empty() && !zed.is_empty());
-    assert!(BigString::<N, T>::default().is_empty() && Zed::new().is_empty());
+    assert!(BigString::<On, On>::default().is_empty() && Zed::new().is_empty());
     assert_eq!(tracked.newline_count(), newlines.len());
     assert_eq!(zed.max_point().row as usize, newlines.len());
     assert_eq!(tracked.tab_count(), tabs.len());
@@ -461,7 +457,7 @@ fn run<N: Counter, T: Counter>() {
             black_box(black_box(&zed).is_empty());
         }
     });
-    let empty_big = BigString::<N, T>::default();
+    let empty_big = BigString::<On, On>::default();
     let empty_zed = Zed::new();
     time("is_empty_true/big", || {
         for _ in 0..N {

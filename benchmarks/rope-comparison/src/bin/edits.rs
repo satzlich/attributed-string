@@ -1,6 +1,6 @@
 use std::hint::black_box;
 
-use attributed_string::{BigString, ByteOffset, Counter, Off, On};
+use attributed_string::{BigString, ByteOffset, On};
 use zed_rope::Rope as Zed;
 
 #[path = "../common/mod.rs"]
@@ -31,19 +31,15 @@ fn different_char(ch: char) -> char {
 }
 
 fn main() {
-    if std::env::var_os("BENCH_OFF").is_some() {
-        run::<Off, Off>();
-    } else {
-        run::<On, On>();
-    }
+    run();
 }
 
-fn run<N: Counter, T: Counter>() {
+fn run() {
     let text = common::text();
-    let big = BigString::<N, T>::from_text(&text);
+    let big = BigString::<On, On>::from_text(&text);
     let zed = Zed::from(text.as_str());
-    let replacement = BigString::<N, T>::from_text("X");
-    let tail = BigString::<N, T>::from_text("🚀abc\n");
+    let replacement = BigString::<On, On>::from_text("X");
+    let tail = BigString::<On, On>::from_text("🚀abc\n");
     let zed_tail = Zed::from("🚀abc\n");
     let mut state = 0x7d80_0a19_7f4a_7c15u64;
     let mut positions = Vec::new();
@@ -135,14 +131,14 @@ fn run<N: Counter, T: Counter>() {
     assert_eq!(z.chunks().collect::<String>(), expected);
     let same_big = big.clone();
     let same_zed = zed.clone();
-    let distinct_big = BigString::<N, T>::from_text(&text);
+    let distinct_big = BigString::<On, On>::from_text(&text);
     let distinct_zed = Zed::from(text.as_str());
     let mut split = 64;
     while !text.is_char_boundary(split) {
         split += 1;
     }
     let segmented_big =
-        BigString::<N, T>::from_text(&text[..split]).concat(&BigString::from_text(&text[split..]));
+        BigString::<On, On>::from_text(&text[..split]).concat(&BigString::from_text(&text[split..]));
     let mut segmented_zed = Zed::from(&text[..split]);
     segmented_zed.append(Zed::from(&text[split..]));
     assert_ne!(
@@ -161,9 +157,9 @@ fn run<N: Counter, T: Counter>() {
     let last = text.char_indices().next_back().unwrap();
     let first_difference = different_at(first.0, first.1);
     let last_difference = different_at(last.0, last.1);
-    let first_big = BigString::<N, T>::from_text(&first_difference);
+    let first_big = BigString::<On, On>::from_text(&first_difference);
     let first_zed = Zed::from(first_difference.as_str());
-    let last_big = BigString::<N, T>::from_text(&last_difference);
+    let last_big = BigString::<On, On>::from_text(&last_difference);
     let last_zed = Zed::from(last_difference.as_str());
     let comparisons = [
         ("equal_snapshot", &same_big, &same_zed, true),
@@ -187,14 +183,14 @@ fn run<N: Counter, T: Counter>() {
     }
     println!("case,sample,ns_per_operation");
     time("construct/big", 1, || {
-        black_box(BigString::<N, T>::from_text(black_box(&text)));
+        black_box(BigString::<On, On>::from_text(black_box(&text)));
     });
     time("construct/zed", 1, || {
         black_box(Zed::from(black_box(text.as_str())));
     });
     time("empty/big", 20_000, || {
         for _ in 0..20_000 {
-            black_box(BigString::<N, T>::default());
+            black_box(BigString::<On, On>::default());
         }
     });
     time("empty/zed", 20_000, || {
