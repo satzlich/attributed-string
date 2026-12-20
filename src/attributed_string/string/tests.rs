@@ -2,7 +2,8 @@ use std::collections::BTreeMap;
 
 use super::AttributedString;
 use crate::{
-    AttributeMap, BigString, ByteOffset, Utf16Offset, attribute_runs::runs::AttributeRuns,
+    AttributeMap, BigString, ByteOffset, MutableAttributedString, Utf16Offset,
+    attribute_runs::runs::AttributeRuns,
 };
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -119,4 +120,27 @@ fn attribute_queries_reject_invalid_points_and_run_ranges() {
     let empty = AttributedString::<TestMap>::new("", TestMap::new());
     assert!(empty.runs(ByteOffset(0)..ByteOffset(0)).next().is_none());
     assert!(std::panic::catch_unwind(|| empty.attributes_at(ByteOffset(0))).is_err());
+}
+
+#[test]
+fn mutable_attribute_edits_preserve_paired_tree_invariants() {
+    let mut value = MutableAttributedString::<TestMap>::new("a😀b", TestMap::new());
+    value.add_attribute(ByteOffset(2)..ByteOffset(3), "mark", 1);
+    value.add_attributes(ByteOffset(0)..ByteOffset(1), &map(&[("font", 3)]));
+    value.remove_attribute(ByteOffset(1)..ByteOffset(5), &"missing");
+    value.set_attributes(ByteOffset(5)..ByteOffset(6), map(&[("font", 4)]));
+
+    let snapshot = value.to_immutable();
+    assert_eq!(snapshot.text.len_bytes(), snapshot.runs.len_bytes());
+    let runs: Vec<_> = snapshot.runs(ByteOffset(0)..ByteOffset(6)).collect();
+    assert_eq!(
+        runs.iter()
+            .map(|(range, _)| range.clone())
+            .collect::<Vec<_>>(),
+        [
+            ByteOffset(0)..ByteOffset(1),
+            ByteOffset(1)..ByteOffset(5),
+            ByteOffset(5)..ByteOffset(6),
+        ]
+    );
 }

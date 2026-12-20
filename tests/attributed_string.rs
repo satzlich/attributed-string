@@ -1,7 +1,8 @@
 use std::collections::BTreeMap;
 
 use attributed_string::{
-    AttributeMap, AttributedString, ByteOffset, On, Property, Utf8Offset, Utf16Offset, Utf32Offset,
+    AttributeMap, AttributedString, ByteOffset, MutableAttributedString, On, Property, Utf8Offset,
+    Utf16Offset, Utf32Offset,
 };
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -30,6 +31,14 @@ impl AttributeMap for Map {
     fn remove(&mut self, key: &Self::Key) {
         self.0.remove(key);
     }
+}
+
+fn map(entries: &[(&'static str, usize)]) -> Map {
+    let mut result = Map::new();
+    for &(key, value) in entries {
+        result.insert(key, value);
+    }
+    result
 }
 
 struct HasFont;
@@ -127,6 +136,12 @@ fn immutable_attributed_string_retains_metric_and_property_configuration() {
     assert!(empty.is_empty());
     assert_eq!(empty.text().newline_count(), 0);
     assert_eq!(empty.text().tab_count(), 0);
+
+    let mut mutable = value.to_mutable();
+    mutable.add_attribute(ByteOffset(0)..ByteOffset(1), "size", 12);
+    let converted = mutable.to_immutable();
+    assert_eq!(converted.text().newline_count(), 1);
+    assert_eq!(converted.text().tab_count(), 1);
 }
 
 #[test]
@@ -155,4 +170,103 @@ fn immutable_attributed_string_exposes_borrowed_attribute_reads() {
 
     assert!(std::panic::catch_unwind(|| value.attributes_at(ByteOffset(6))).is_err());
     assert!(std::panic::catch_unwind(|| value.attribute_at(&"font", ByteOffset(6))).is_err());
+}
+
+#[test]
+fn mutable_attributed_string_forwards_reads_and_preserves_snapshots() {
+    let source = AttributedString::<Map>::new("a😀b", map(&[("font", 1)]));
+    let mut edited = source.to_mutable();
+    let initial = edited.to_immutable();
+
+    assert_eq!(edited.text().len_bytes(), 6);
+    assert_eq!(edited.len_utf16(), 4);
+    assert_eq!(edited.len_chars(), 3);
+    assert_eq!(
+        edited.convert_offset::<_, ByteOffset>(Utf16Offset(2)),
+        ByteOffset(1)
+    );
+    assert_eq!(
+        edited.convert_range::<_, Utf32Offset>(Utf8Offset(1)..Utf8Offset(5)),
+        Utf32Offset(1)..Utf32Offset(2)
+    );
+    assert_eq!(text(&edited.substring(ByteOffset(1)..ByteOffset(5))), "😀");
+    let (attributes, range) = edited.attributes_at(ByteOffset(2));
+    assert_eq!(attributes.get(&"font"), Some(&1));
+    assert_eq!(range, ByteOffset(0)..ByteOffset(6));
+    assert_eq!(
+        edited
+            .runs(ByteOffset(0)..ByteOffset(6))
+            .map(|(range, _)| range)
+            .collect::<Vec<_>>(),
+        [ByteOffset(0)..ByteOffset(6)]
+    );
+
+    edited.add_attributes(ByteOffset(2)..ByteOffset(3), &map(&[("link", 7)]));
+    let with_link = edited.to_immutable();
+    edited.add_attribute(ByteOffset(1)..ByteOffset(5), "font", 9);
+    let (link, link_range) = edited.attribute_at(&"link", ByteOffset(2));
+    assert_eq!(link, Some(&7));
+    assert_eq!(link_range, ByteOffset(1)..ByteOffset(5));
+
+    edited.remove_attribute(ByteOffset(1)..ByteOffset(5), &"link");
+    let (removed, _) = edited.attribute_at(&"link", ByteOffset(2));
+    assert_eq!(removed, None);
+    assert_eq!(with_link.attribute_at(&"link", ByteOffset(2)).0, Some(&7));
+
+    edited.set_attributes(ByteOffset(5)..ByteOffset(6), map(&[("font", 3)]));
+    let (last_map, last_range) = edited.attributes_at(ByteOffset(5));
+    assert_eq!(last_map.get(&"font"), Some(&3));
+    assert_eq!(last_range, ByteOffset(5)..ByteOffset(6));
+
+    edited.set_attributes(ByteOffset(1)..ByteOffset(5), Map::new());
+    let (cleared, cleared_range) = edited.attributes_at(ByteOffset(2));
+    assert_eq!(cleared.get(&"font"), None);
+    assert_eq!(cleared_range, ByteOffset(1)..ByteOffset(5));
+
+    assert_eq!(text(&source), "a😀b");
+    assert_eq!(source.attributes_at(ByteOffset(2)).0.get(&"font"), Some(&1));
+    assert_eq!(
+        initial.attributes_at(ByteOffset(2)).0.get(&"font"),
+        Some(&1)
+    );
+    assert_eq!(text(&edited.to_immutable()), "a😀b");
+}
+
+#[test]
+fn mutable_attribute_edits_expand_interior_ranges_and_reject_invalid_ranges() {
+    let empty = MutableAttributedString::<Map>::new("", Map::new());
+    assert!(empty.is_empty());
+    assert!(empty.runs(ByteOffset(0)..ByteOffset(0)).next().is_none());
+
+    let mut edited = MutableAttributedString::<Map>::new("a😀b", Map::new());
+    edited.add_attribute(ByteOffset(2)..ByteOffset(3), "marked", 1);
+    edited.set_attributes(ByteOffset(1)..ByteOffset(1), map(&[("font", 3)]));
+
+    assert_eq!(
+        edited.attributes_at(ByteOffset(1)).1,
+        ByteOffset(1)..ByteOffset(5)
+    );
+    assert_eq!(
+        edited.attributes_at(ByteOffset(5)).1,
+        ByteOffset(5)..ByteOffset(6)
+    );
+
+    let before_failure = edited.to_immutable();
+    assert!(
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            edited.set_attributes(ByteOffset(0)..ByteOffset(7), Map::new())
+        }))
+        .is_err()
+    );
+    assert_eq!(
+        edited
+            .to_immutable()
+            .runs(ByteOffset(0)..ByteOffset(6))
+            .count(),
+        before_failure.runs(ByteOffset(0)..ByteOffset(6)).count()
+    );
+    assert_eq!(
+        edited.attributes_at(ByteOffset(1)).0.get(&"marked"),
+        Some(&1)
+    );
 }

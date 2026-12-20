@@ -20,13 +20,6 @@ impl<N: Counter, T: Counter> BigString<N, T> {
         ByteOffset(range.start)..ByteOffset(range.end)
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "used by attributed-string wrapper stages after shared normalization"
-        )
-    )]
     /// Converts and outward-clips a typed range for edits.
     /// Panics if the range is reversed or out of bounds.
     pub(crate) fn normalize_edit_range<O: TextOffset>(&self, range: Range<O>) -> Range<ByteOffset> {

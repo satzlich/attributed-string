@@ -15,13 +15,6 @@ mod tests;
 
 /// Persistent attribute runs measured in UTF-8 bytes.
 /// The caller must keep these runs aligned with their paired text.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "used by attributed-string wrappers in a later step"
-    )
-)]
 pub(crate) struct AttributeRuns<
     M: AttributeMap,
     P: PropertySet<M, N> = NoProperties,
@@ -47,13 +40,6 @@ where
     }
 }
 
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "used by attribute-run edits and wrappers in later steps"
-    )
-)]
 impl<M: AttributeMap, P: PropertySet<M, N>, const N: usize> AttributeRuns<M, P, N> {
     /// Creates an empty sequence of runs.
     pub(crate) fn new() -> Self {

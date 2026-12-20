@@ -7,13 +7,6 @@ use sum_tree::{Bias, SumTree};
 use super::{AttributeMap, AttributeRuns, PropertySet, Run};
 use crate::ByteOffset;
 
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "used by attributed-string wrappers in a later step"
-    )
-)]
 impl<M: AttributeMap, P: PropertySet<M, N>, const N: usize> AttributeRuns<M, P, N> {
     /// Returns a rebased slice of the given byte range.
     /// Panics if the range is reversed or out of bounds.
