@@ -1,10 +1,10 @@
 //! Persistent attribute-run storage.
 
-use std::{num::NonZeroUsize, ops::Range, sync::Arc};
+use std::{marker::PhantomData, num::NonZeroUsize, ops::Range, sync::Arc};
 
 use sum_tree::SumTree;
 
-use super::{AttributeMap, run::Run};
+use super::{AttributeMap, NoProperties, PropertySet, run::Run, summary::RunSummary};
 use crate::ByteOffset;
 
 mod edit;
@@ -15,7 +15,6 @@ mod tests;
 
 /// Persistent attribute runs measured in UTF-8 bytes.
 /// The caller must keep these runs aligned with their paired text.
-#[derive(Clone, Debug)]
 #[cfg_attr(
     not(test),
     expect(
@@ -23,7 +22,30 @@ mod tests;
         reason = "used by attributed-string wrappers in a later step"
     )
 )]
-pub(crate) struct AttributeRuns<M: AttributeMap>(SumTree<Run<M>>);
+pub(crate) struct AttributeRuns<
+    M: AttributeMap,
+    P: PropertySet<M, N> = NoProperties,
+    const N: usize = 0,
+>(SumTree<Run<M, P, N>>, PhantomData<P>);
+
+impl<M: AttributeMap, P: PropertySet<M, N>, const N: usize> Clone for AttributeRuns<M, P, N> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone(), PhantomData)
+    }
+}
+
+impl<M: AttributeMap, P: PropertySet<M, N>, const N: usize> std::fmt::Debug
+    for AttributeRuns<M, P, N>
+where
+    M: std::fmt::Debug,
+{
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_tuple("AttributeRuns")
+            .field(&self.0)
+            .finish()
+    }
+}
 
 #[cfg_attr(
     not(test),
@@ -32,23 +54,20 @@ pub(crate) struct AttributeRuns<M: AttributeMap>(SumTree<Run<M>>);
         reason = "used by attribute-run edits and wrappers in later steps"
     )
 )]
-impl<M: AttributeMap> AttributeRuns<M> {
+impl<M: AttributeMap, P: PropertySet<M, N>, const N: usize> AttributeRuns<M, P, N> {
     /// Creates an empty sequence of runs.
     pub(crate) fn new() -> Self {
-        Self(SumTree::new(()))
+        Self(SumTree::new(()), PhantomData)
     }
 
     /// Creates one run with the given byte length and attributes.
     /// A zero byte length produces an empty sequence.
     pub(crate) fn new_uniform(byte_len: usize, attributes: M) -> Self {
         match NonZeroUsize::new(byte_len) {
-            Some(bytes) => Self(SumTree::from_item(
-                Run {
-                    bytes,
-                    attributes: Arc::new(attributes),
-                },
-                (),
-            )),
+            Some(bytes) => Self(
+                SumTree::from_item(Run::new(bytes, Arc::new(attributes)), ()),
+                PhantomData,
+            ),
             None => Self::new(),
         }
     }
@@ -61,6 +80,11 @@ impl<M: AttributeMap> AttributeRuns<M> {
     /// Returns whether the sequence has no runs.
     pub(crate) fn is_empty(&self) -> bool {
         self.len_bytes() == 0
+    }
+
+    /// Returns the aggregate byte, run, and property counts for this snapshot.
+    pub(crate) fn summary(&self) -> &RunSummary<N> {
+        self.0.summary()
     }
 
     /// Validates that a byte range is ordered and within this snapshot.

@@ -1,6 +1,7 @@
 use std::{
     cmp::Ordering,
     collections::BTreeMap,
+    marker::PhantomData,
     num::NonZeroUsize,
     panic::{AssertUnwindSafe, catch_unwind},
     sync::{
@@ -9,7 +10,9 @@ use std::{
     },
 };
 
-use super::{AttributeMap, AttributeRuns, Run, SumTree, TestMap, fixture, map_with_id};
+use super::{
+    AttributeMap, AttributeRuns, NoProperties, Run, SumTree, TestMap, fixture, map_with_id,
+};
 use crate::ByteOffset;
 
 fn base() -> Vec<(usize, TestMap)> {
@@ -206,9 +209,11 @@ fn edits_check_ranges_and_overflow_without_changing_snapshots() {
     assert_matches(&original, &expand(&base()));
     assert_matches(&snapshot, &expand(&base()));
 
-    let maximal = AttributeRuns::new_uniform(usize::MAX, map_with_id(1));
+    let maximal: AttributeRuns<TestMap, NoProperties, 0> =
+        AttributeRuns::new_uniform(usize::MAX, map_with_id(1));
     let maximal_snapshot = maximal.clone();
-    let one = AttributeRuns::new_uniform(1, map_with_id(1));
+    let one: AttributeRuns<TestMap, NoProperties, 0> =
+        AttributeRuns::new_uniform(1, map_with_id(1));
     assert!(
         catch_unwind(AssertUnwindSafe(|| {
             maximal.replace(ByteOffset(0)..ByteOffset(0), &one);
@@ -222,7 +227,8 @@ fn edits_check_ranges_and_overflow_without_changing_snapshots() {
         maximal_snapshot.0.first().unwrap()
     ));
 
-    let almost_maximal = AttributeRuns::new_uniform(usize::MAX - 1, map_with_id(1));
+    let almost_maximal: AttributeRuns<TestMap, NoProperties, 0> =
+        AttributeRuns::new_uniform(usize::MAX - 1, map_with_id(1));
     let merged = almost_maximal.replace(ByteOffset(0)..ByteOffset(0), &one);
     assert_eq!(merged.len_bytes(), usize::MAX);
     assert_eq!(merged.0.summary().run_count, 1);
@@ -388,17 +394,17 @@ fn add_attribute_clones_keys_and_values_only_for_additional_runs() {
         value,
         clones: Arc::clone(clones),
     };
-    let runs = AttributeRuns(SumTree::from_iter(
-        (0..3).map(|id| {
-            let mut attributes = CountedMap::new();
-            attributes.insert(counted(0, &key_clones), counted(id, &value_clones));
-            Run {
-                bytes: NonZeroUsize::new(2).unwrap(),
-                attributes: Arc::new(attributes),
-            }
-        }),
-        (),
-    ));
+    let runs: AttributeRuns<CountedMap, NoProperties, 0> = AttributeRuns(
+        SumTree::from_iter(
+            (0..3).map(|id| {
+                let mut attributes = CountedMap::new();
+                attributes.insert(counted(0, &key_clones), counted(id, &value_clones));
+                Run::new(NonZeroUsize::new(2).unwrap(), Arc::new(attributes))
+            }),
+            (),
+        ),
+        PhantomData,
+    );
 
     let edited = runs.add_attribute(
         ByteOffset(1)..ByteOffset(5),
@@ -427,20 +433,20 @@ fn unchanged_maps_are_not_cloned_for_empty_overlays_or_missing_keys() {
         value,
         clones: Arc::new(AtomicUsize::new(0)),
     };
-    let runs = AttributeRuns(SumTree::from_iter(
-        (0..3).map(|id| {
-            let mut attributes = CountedMap(BTreeMap::new(), Arc::clone(&clones));
-            attributes.insert(counted(0), counted(id));
-            if id == 1 {
-                attributes.insert(counted(1), counted(1));
-            }
-            Run {
-                bytes: NonZeroUsize::new(2).unwrap(),
-                attributes: Arc::new(attributes),
-            }
-        }),
-        (),
-    ));
+    let runs: AttributeRuns<CountedMap, NoProperties, 0> = AttributeRuns(
+        SumTree::from_iter(
+            (0..3).map(|id| {
+                let mut attributes = CountedMap(BTreeMap::new(), Arc::clone(&clones));
+                attributes.insert(counted(0), counted(id));
+                if id == 1 {
+                    attributes.insert(counted(1), counted(1));
+                }
+                Run::new(NonZeroUsize::new(2).unwrap(), Arc::new(attributes))
+            }),
+            (),
+        ),
+        PhantomData,
+    );
 
     let range = ByteOffset(0)..ByteOffset(6);
     let _ = runs.add_attributes(range.clone(), &CountedMap::new());

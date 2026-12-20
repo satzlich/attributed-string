@@ -1,4 +1,4 @@
-use super::{AttributeMap, AttributeRuns, TestMap, fixture};
+use super::{AttributeMap, AttributeRuns, NoProperties, TestMap, fixture};
 use crate::ByteOffset;
 
 fn map(link: Option<usize>, font: usize) -> TestMap {
@@ -86,7 +86,8 @@ fn equal_value_range_crosses_tree_nodes_in_both_directions() {
 
 #[test]
 fn queries_support_maximum_byte_length() {
-    let runs = AttributeRuns::new_uniform(usize::MAX, map(Some(7), 1));
+    let runs: AttributeRuns<TestMap, NoProperties, 0> =
+        AttributeRuns::new_uniform(usize::MAX, map(Some(7), 1));
     let last = ByteOffset(usize::MAX - 1);
     let end = ByteOffset(usize::MAX);
     assert_eq!(runs.attributes_at(last).1, ByteOffset(0)..end);

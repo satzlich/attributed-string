@@ -213,4 +213,78 @@ mod tests {
             <(OpenStatus, HasLink) as PropertySet<TestMap, 2>>::counts(&reverse)
         );
     }
+
+    #[test]
+    fn uniform_runs_build_property_summaries() {
+        use crate::attribute_runs::runs::AttributeRuns;
+
+        let matching: AttributeRuns<TestMap, (OpenStatus,), 1> =
+            AttributeRuns::new_uniform(4, map(&[("status", 1)]));
+        assert_eq!(matching.summary().bytes, 4);
+        assert_eq!(matching.summary().run_count, 1);
+        assert_eq!(matching.summary().counts, [1]);
+
+        let mixed: AttributeRuns<TestMap, (OpenStatus, HasLink), 2> =
+            AttributeRuns::new_uniform(3, map(&[("status", 2), ("link", 7)]));
+        assert_eq!(mixed.summary().counts, [0, 1]);
+    }
+
+    #[test]
+    fn property_summary_counts_add_componentwise_and_check_overflow() {
+        use crate::attribute_runs::summary::RunSummary;
+        use sum_tree::ContextLessSummary;
+
+        let mut left = RunSummary {
+            bytes: 2,
+            run_count: 2,
+            counts: [1, 2],
+        };
+        left.add_summary(&RunSummary {
+            bytes: 3,
+            run_count: 1,
+            counts: [2, 1],
+        });
+        assert_eq!(left.bytes, 5);
+        assert_eq!(left.run_count, 3);
+        assert_eq!(left.counts, [3, 3]);
+
+        let mut overflow = RunSummary {
+            bytes: 0,
+            run_count: 0,
+            counts: [usize::MAX, 0],
+        };
+        assert!(
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                overflow.add_summary(&RunSummary {
+                    bytes: 0,
+                    run_count: 0,
+                    counts: [1, 0],
+                });
+            }))
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn property_summaries_recompute_after_split_merge_and_replace() {
+        use crate::ByteOffset;
+        use crate::attribute_runs::runs::AttributeRuns;
+
+        let original: AttributeRuns<TestMap, (OpenStatus,), 1> =
+            AttributeRuns::new_uniform(4, map(&[("status", 1)]));
+        let matching: AttributeRuns<TestMap, (OpenStatus,), 1> =
+            AttributeRuns::new_uniform(2, map(&[("status", 1)]));
+        let merged = original.replace(ByteOffset(0)..ByteOffset(0), &matching);
+        assert_eq!(merged.summary().bytes, 6);
+        assert_eq!(merged.summary().run_count, 1);
+        assert_eq!(merged.summary().counts, [1]);
+
+        let split = original.replace(
+            ByteOffset(2)..ByteOffset(2),
+            &AttributeRuns::new_uniform(2, map(&[("status", 2)])),
+        );
+        assert_eq!(split.summary().bytes, 6);
+        assert_eq!(split.summary().run_count, 3);
+        assert_eq!(split.summary().counts, [2]);
+    }
 }

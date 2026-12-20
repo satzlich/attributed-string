@@ -4,7 +4,7 @@ use std::ops::Range;
 
 use sum_tree::Bias;
 
-use super::{AttributeMap, AttributeRuns};
+use super::{AttributeMap, AttributeRuns, PropertySet};
 use crate::ByteOffset;
 
 #[cfg_attr(
@@ -14,7 +14,7 @@ use crate::ByteOffset;
         reason = "used by attributed-string wrappers in a later step"
     )
 )]
-impl<M: AttributeMap> AttributeRuns<M> {
+impl<M: AttributeMap, P: PropertySet<M, N>, const N: usize> AttributeRuns<M, P, N> {
     /// Returns the map and maximal complete-map range containing `position`.
     /// Panics if the position is at or beyond the end.
     pub(crate) fn attributes_at(&self, position: ByteOffset) -> (&M, Range<ByteOffset>) {

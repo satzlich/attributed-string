@@ -1,10 +1,10 @@
 //! Persistent slicing, replacement, and attribute edits.
 
-use std::{num::NonZeroUsize, ops::Range, sync::Arc};
+use std::{marker::PhantomData, num::NonZeroUsize, ops::Range, sync::Arc};
 
 use sum_tree::{Bias, SumTree};
 
-use super::{AttributeMap, AttributeRuns, Run};
+use super::{AttributeMap, AttributeRuns, PropertySet, Run};
 use crate::ByteOffset;
 
 #[cfg_attr(
@@ -14,7 +14,7 @@ use crate::ByteOffset;
         reason = "used by attributed-string wrappers in a later step"
     )
 )]
-impl<M: AttributeMap> AttributeRuns<M> {
+impl<M: AttributeMap, P: PropertySet<M, N>, const N: usize> AttributeRuns<M, P, N> {
     /// Returns a rebased slice of the given byte range.
     /// Panics if the range is reversed or out of bounds.
     pub(crate) fn substring(&self, range: Range<ByteOffset>) -> Self {
@@ -128,12 +128,12 @@ impl<M: AttributeMap> AttributeRuns<M> {
         cursor.seek(&range.start, Bias::Right);
         let run = cursor.item().expect("nonempty slice must start in a run");
         let offset = range.start.0 - cursor.start().0;
-        let mut result = SumTree::new(());
+        let mut result = SumTree::<Run<M, P, N>>::new(());
         if offset != 0 {
             let end = range.end.0.min(cursor.end().0);
             result.push(Self::fragment(run, end - range.start.0), ());
             if range.end.0 <= cursor.end().0 {
-                return Self(result);
+                return Self(result, PhantomData);
             }
             cursor.next();
         }
@@ -145,16 +145,16 @@ impl<M: AttributeMap> AttributeRuns<M> {
                 result.push(Self::fragment(run, remaining), ());
             }
         }
-        Self(result)
+        Self(result, PhantomData)
     }
 
     /// Copies a run boundary while sharing its attribute map.
     /// The requested length must be positive.
-    fn fragment(run: &Run<M>, byte_len: usize) -> Run<M> {
-        Run {
-            bytes: NonZeroUsize::new(byte_len).expect("run fragment must be nonempty"),
-            attributes: Arc::clone(&run.attributes),
-        }
+    fn fragment(run: &Run<M, P, N>, byte_len: usize) -> Run<M, P, N> {
+        Run::new(
+            NonZeroUsize::new(byte_len).expect("run fragment must be nonempty"),
+            Arc::clone(&run.attributes),
+        )
     }
 
     /// Appends a canonical tree, merging equal maps at the seam.
@@ -186,7 +186,7 @@ impl<M: AttributeMap> AttributeRuns<M> {
 
     /// Appends a run, merging it with an equal final run.
     /// The input run must have a positive byte length.
-    fn push_coalesced(&mut self, run: Run<M>) {
+    fn push_coalesced(&mut self, run: Run<M, P, N>) {
         if let Some(last) = self.0.last()
             && last.attributes == run.attributes
         {
@@ -237,10 +237,10 @@ impl<M: AttributeMap> AttributeRuns<M> {
                     );
                 }
                 changed = true;
-                replacement.push_coalesced(Run {
-                    bytes: NonZeroUsize::new(end - position).expect("covered run must be nonempty"),
-                    attributes: Arc::new(attributes),
-                });
+                replacement.push_coalesced(Run::new(
+                    NonZeroUsize::new(end - position).expect("covered run must be nonempty"),
+                    Arc::new(attributes),
+                ));
                 unchanged_start = end;
             }
             position = end;

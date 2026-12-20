@@ -1,8 +1,11 @@
-use std::{collections::BTreeMap, num::NonZeroUsize, panic::AssertUnwindSafe, sync::Arc};
+use std::{
+    collections::BTreeMap, marker::PhantomData, num::NonZeroUsize, panic::AssertUnwindSafe,
+    sync::Arc,
+};
 
 use sum_tree::{ContextLessSummary, SumTree};
 
-use super::{AttributeMap, AttributeRuns, Run};
+use super::{AttributeMap, AttributeRuns, NoProperties, Run};
 use crate::attribute_runs::summary::RunSummary;
 
 mod edit;
@@ -44,11 +47,13 @@ fn map_with_id(id: usize) -> TestMap {
 
 fn fixture(entries: &[(usize, TestMap)]) -> AttributeRuns<TestMap> {
     assert!(entries.windows(2).all(|pair| pair[0].1 != pair[1].1));
-    let items = entries.iter().map(|(len, attributes)| Run {
-        bytes: NonZeroUsize::new(*len).expect("fixture runs must be nonempty"),
-        attributes: Arc::new(attributes.clone()),
+    let items = entries.iter().map(|(len, attributes)| {
+        Run::<TestMap, NoProperties, 0>::new(
+            NonZeroUsize::new(*len).expect("fixture runs must be nonempty"),
+            Arc::new(attributes.clone()),
+        )
     });
-    AttributeRuns(SumTree::from_iter(items, ()))
+    AttributeRuns(SumTree::from_iter(items, ()), PhantomData)
 }
 
 #[test]
@@ -67,7 +72,8 @@ fn empty_construction_has_no_runs() {
 #[test]
 fn uniform_construction_preserves_complete_map() {
     for attributes in [TestMap::new(), map_with_id(1)] {
-        let runs = AttributeRuns::new_uniform(7, attributes.clone());
+        let runs: AttributeRuns<TestMap, NoProperties, 0> =
+            AttributeRuns::new_uniform(7, attributes.clone());
         assert!(!runs.is_empty());
         assert_eq!(runs.len_bytes(), 7);
         assert_eq!(
@@ -88,7 +94,8 @@ fn uniform_construction_preserves_complete_map() {
 
 #[test]
 fn clone_shares_the_tree_and_its_attribute_map() {
-    let runs = AttributeRuns::new_uniform(4, map_with_id(1));
+    let runs: AttributeRuns<TestMap, NoProperties, 0> =
+        AttributeRuns::new_uniform(4, map_with_id(1));
     let snapshot = runs.clone();
     let run = runs.0.iter().next().unwrap();
     let snapshot_run = snapshot.0.iter().next().unwrap();
@@ -100,9 +107,11 @@ fn clone_shares_the_tree_and_its_attribute_map() {
 
 #[test]
 fn summaries_accumulate_across_tree_nodes() {
-    let items = (1..=25).map(|id| Run {
-        bytes: NonZeroUsize::new(id).unwrap(),
-        attributes: Arc::new(map_with_id(id)),
+    let items = (1..=25).map(|id| {
+        Run::<TestMap, NoProperties, 0>::new(
+            NonZeroUsize::new(id).unwrap(),
+            Arc::new(map_with_id(id)),
+        )
     });
     let tree = SumTree::from_iter(items, ());
     assert_eq!(
@@ -153,17 +162,18 @@ fn summary_overflow_panics_without_partial_updates() {
 
 #[test]
 fn overflowing_tree_update_leaves_original_snapshot_unchanged() {
-    let runs = AttributeRuns::new_uniform(usize::MAX, map_with_id(1));
+    let runs: AttributeRuns<TestMap, NoProperties, 0> =
+        AttributeRuns::new_uniform(usize::MAX, map_with_id(1));
     let snapshot = runs.clone();
     let mut attempted = snapshot.clone();
 
     assert!(
         std::panic::catch_unwind(AssertUnwindSafe(|| {
             attempted.0.push(
-                Run {
-                    bytes: NonZeroUsize::new(1).unwrap(),
-                    attributes: Arc::new(map_with_id(2)),
-                },
+                Run::<TestMap, NoProperties, 0>::new(
+                    NonZeroUsize::new(1).unwrap(),
+                    Arc::new(map_with_id(2)),
+                ),
                 (),
             );
         }))
