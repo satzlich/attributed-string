@@ -9,13 +9,6 @@ use super::{
 };
 
 impl<N: Counter, T: Counter> BigString<N, T> {
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "used by attributed-string wrapper stages after shared normalization"
-        )
-    )]
     /// Converts and inward-clips a typed range for reads and slicing.
     /// Panics if the range is reversed or out of bounds.
     pub(crate) fn normalize_query_range<O: TextOffset>(
@@ -48,13 +41,6 @@ impl<N: Counter, T: Counter> BigString<N, T> {
         ByteOffset(start)..ByteOffset(end)
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "used by attributed-string wrapper stages after shared normalization"
-        )
-    )]
     /// Converts and floors a typed point to the containing scalar boundary.
     /// Panics if the point is at or beyond the end or out of bounds.
     pub(crate) fn normalize_point<O: TextOffset>(&self, position: O) -> ByteOffset {

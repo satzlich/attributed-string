@@ -128,3 +128,31 @@ fn immutable_attributed_string_retains_metric_and_property_configuration() {
     assert_eq!(empty.text().newline_count(), 0);
     assert_eq!(empty.text().tab_count(), 0);
 }
+
+#[test]
+fn immutable_attributed_string_exposes_borrowed_attribute_reads() {
+    let mut attributes = Map::new();
+    attributes.insert("font", 3);
+    let value = AttributedString::<Map>::new("a😀b", attributes);
+
+    let (map, range) = value.attributes_at(ByteOffset(2));
+    assert_eq!(map.get(&"font"), Some(&3));
+    assert_eq!(range, ByteOffset(0)..ByteOffset(6));
+
+    let (font, font_range) = value.attribute_at(&"font", Utf16Offset(2));
+    assert_eq!(font, Some(&3));
+    assert_eq!(font_range, ByteOffset(0)..ByteOffset(6));
+
+    let (missing, missing_range) = value.attribute_at(&"link", ByteOffset(2));
+    assert_eq!(missing, None);
+    assert_eq!(missing_range, ByteOffset(0)..ByteOffset(6));
+
+    let all_runs: Vec<_> = value.runs(ByteOffset(0)..ByteOffset(6)).collect();
+    assert_eq!(all_runs.len(), 1);
+    assert_eq!(all_runs[0].0, ByteOffset(0)..ByteOffset(6));
+    assert_eq!(all_runs[0].1.get(&"font"), Some(&3));
+    assert!(value.runs(ByteOffset(2)..ByteOffset(3)).next().is_none());
+
+    assert!(std::panic::catch_unwind(|| value.attributes_at(ByteOffset(6))).is_err());
+    assert!(std::panic::catch_unwind(|| value.attribute_at(&"font", ByteOffset(6))).is_err());
+}

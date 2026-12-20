@@ -1,7 +1,9 @@
 use std::collections::BTreeMap;
 
 use super::AttributedString;
-use crate::{AttributeMap, ByteOffset};
+use crate::{
+    AttributeMap, BigString, ByteOffset, Utf16Offset, attribute_runs::runs::AttributeRuns,
+};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 struct TestMap(BTreeMap<&'static str, usize>);
@@ -31,6 +33,27 @@ impl AttributeMap for TestMap {
     }
 }
 
+fn map(entries: &[(&'static str, usize)]) -> TestMap {
+    let mut result = TestMap::new();
+    for &(key, value) in entries {
+        result.insert(key, value);
+    }
+    result
+}
+
+fn attributed_fixture() -> AttributedString<TestMap> {
+    let runs = AttributeRuns::new_uniform(6, map(&[("link", 7), ("font", 10)]))
+        .set_attributes(
+            ByteOffset(1)..ByteOffset(5),
+            map(&[("link", 7), ("font", 20)]),
+        )
+        .set_attributes(ByteOffset(5)..ByteOffset(6), map(&[("font", 20)]));
+    AttributedString {
+        text: BigString::from_text("a😀b"),
+        runs,
+    }
+}
+
 fn text(value: &AttributedString<TestMap>) -> String {
     value
         .text
@@ -53,4 +76,47 @@ fn substring_keeps_text_and_run_byte_lengths_in_sync() {
         assert_eq!(substring.text.len_bytes(), substring.runs.len_bytes());
         assert_eq!(substring.runs.len_bytes(), expected_text.len());
     }
+}
+
+#[test]
+fn attributes_queries_normalize_and_coalesce_across_canonical_runs() {
+    let value = attributed_fixture();
+
+    let (attributes, range) = value.attributes_at(ByteOffset(2));
+    assert_eq!(attributes, &map(&[("link", 7), ("font", 20)]));
+    assert_eq!(range, ByteOffset(1)..ByteOffset(5));
+
+    let (link, link_range) = value.attribute_at(&"link", ByteOffset(2));
+    assert_eq!(link, Some(&7));
+    assert_eq!(link_range, ByteOffset(0)..ByteOffset(5));
+
+    let (missing, missing_range) = value.attribute_at(&"missing", Utf16Offset(2));
+    assert_eq!(missing, None);
+    assert_eq!(missing_range, ByteOffset(0)..ByteOffset(6));
+
+    let runs: Vec<_> = value.runs(ByteOffset(1)..ByteOffset(6)).collect();
+    assert_eq!(runs.len(), 2);
+    assert_eq!(runs[0].0, ByteOffset(1)..ByteOffset(5));
+    assert_eq!(runs[0].1, &map(&[("link", 7), ("font", 20)]));
+    assert_eq!(runs[1].0, ByteOffset(5)..ByteOffset(6));
+    assert_eq!(runs[1].1, &map(&[("font", 20)]));
+
+    let clipped: Vec<_> = value.runs(ByteOffset(2)..ByteOffset(6)).collect();
+    assert_eq!(clipped.len(), 1);
+    assert_eq!(clipped[0].0, ByteOffset(5)..ByteOffset(6));
+
+    assert!(value.runs(ByteOffset(2)..ByteOffset(3)).next().is_none());
+}
+
+#[test]
+fn attribute_queries_reject_invalid_points_and_run_ranges() {
+    let value = attributed_fixture();
+    assert!(std::panic::catch_unwind(|| value.attributes_at(ByteOffset(6))).is_err());
+    assert!(std::panic::catch_unwind(|| value.attribute_at(&"font", ByteOffset(6))).is_err());
+    assert!(std::panic::catch_unwind(|| value.runs(ByteOffset(4)..ByteOffset(3))).is_err());
+    assert!(std::panic::catch_unwind(|| value.runs(ByteOffset(0)..ByteOffset(7))).is_err());
+
+    let empty = AttributedString::<TestMap>::new("", TestMap::new());
+    assert!(empty.runs(ByteOffset(0)..ByteOffset(0)).next().is_none());
+    assert!(std::panic::catch_unwind(|| empty.attributes_at(ByteOffset(0))).is_err());
 }
