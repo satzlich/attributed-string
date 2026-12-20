@@ -162,6 +162,20 @@ cargo +1.90 check
 cargo +1.90 test
 ```
 
+From a source checkout, check the package inventory and a fresh downstream
+consumer with:
+
+```sh
+python3 -m unittest discover -s scripts/tests -p 'test_*.py'
+python3 scripts/check_package.py
+python3 scripts/check_fresh_consumer.py
+```
+
+Run these with Rust 1.90 active to check the minimum supported version. The
+consumer resolves dependencies independently; it does not use this repository's
+lockfile. The inventory check permits tracked Rust source and test files plus
+the required package metadata; additional package assets need explicit review.
+
 The source checkout also contains an optional Zed Rope comparison under
 `benchmarks/`; benchmarks are not included in the published crate.
 
