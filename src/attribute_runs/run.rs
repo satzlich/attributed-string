@@ -5,10 +5,6 @@ use sum_tree::Item;
 use super::{AttributeMap, NoProperties, PropertySet, summary::RunSummary};
 
 /// A nonempty byte span sharing one complete attribute map.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "used by attribute-run integration in later steps")
-)]
 pub(super) struct Run<M: AttributeMap, P: PropertySet<M, N> = NoProperties, const N: usize = 0> {
     /// The positive length of the span in UTF-8 bytes.
     pub(super) bytes: NonZeroUsize,
