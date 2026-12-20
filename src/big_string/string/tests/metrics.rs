@@ -2,11 +2,11 @@
 
 use std::ops::Range;
 
-use super::super::{
+use super::super::super::{
     coordinates::{ByteOffset, TextOffset, Utf16Offset, Utf32Offset},
     metrics::{Off, On},
 };
-use super::{BigString, Chunk};
+use super::super::{BigString, Chunk};
 
 type Basic = BigString;
 type Lines = BigString<On, Off>;

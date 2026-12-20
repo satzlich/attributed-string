@@ -1,10 +1,10 @@
 use unicode_segmentation::UnicodeSegmentation;
 
-use super::super::{
+use super::super::super::{
     coordinates::ByteOffset,
     metrics::{Off, On},
 };
-use super::BigString;
+use super::super::BigString;
 
 /// Compares chunked grapheme boundaries with segmentation of the complete text.
 #[test]

@@ -1,8 +1,8 @@
 //! Flat-string reference helpers and boundary tests for persistent text.
 
-use super::super::coordinates::{ByteOffset, Utf8Offset, Utf16Offset, Utf32Offset};
+use super::super::super::coordinates::{ByteOffset, Utf8Offset, Utf16Offset, Utf32Offset};
 
-type BigString = super::BigString;
+type BigString = super::super::BigString;
 
 /// Text lengths in bytes, UTF-16 code units, and Unicode scalar values.
 #[derive(Debug, PartialEq, Eq)]

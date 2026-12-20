@@ -1,5 +1,9 @@
 //! Tests for persistent text storage and edits.
 
+mod flat_text;
+mod grapheme;
+mod metrics;
+
 use super::super::{coordinates::Utf16Offset, metrics::On};
 use super::{edit::result_length, *};
 

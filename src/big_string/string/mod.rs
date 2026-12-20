@@ -6,13 +6,7 @@ use super::{CHUNK_BYTES, Chunk, MIN_CHUNK_BYTES, TextSummary};
 
 mod coordinates;
 mod edit;
-#[cfg(test)]
-mod flat_text_tests;
 mod grapheme;
-#[cfg(test)]
-mod grapheme_tests;
-#[cfg(test)]
-mod metric_tests;
 mod metrics;
 mod query;
 #[cfg(test)]
