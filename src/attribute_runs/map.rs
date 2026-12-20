@@ -1,12 +1,7 @@
-/// A complete map of attributes associated with a run of text.
+/// A complete, cloneable map of attributes for a text run.
 ///
-/// Implementations must compare maps by all key-value associations, independent
-/// of iteration order. Equality must be an equivalence relation, and a clone
-/// must compare equal to its source. Mutating a map must not change the
-/// observable contents of any previously cloned map.
-///
-/// Keys and values must remain stable while stored. Value equality used by
-/// attribute queries must also be a stable equivalence relation.
+/// Equality compares all key-value associations, independent of iteration
+/// order. Stored keys and values must remain stable.
 pub trait AttributeMap: Clone + PartialEq {
     /// The key type used to look up an attribute.
     type Key;
