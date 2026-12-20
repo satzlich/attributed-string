@@ -8,7 +8,7 @@ use super::{Counter, TextSummary};
 
 /// The unit used to measure a text offset.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum OffsetUnit {
+pub(crate) enum OffsetUnit {
     /// UTF-8 bytes.
     Bytes,
     /// UTF-16 code units.
@@ -32,7 +32,7 @@ impl OffsetUnit {
 ///
 /// Implementations must measure values in `UNIT`, preserve every `usize` through
 /// `new(value).value()`, and order offsets by their `value()`.
-pub trait TextOffset: Copy + Ord {
+pub(crate) trait TextOffset: Copy + Ord {
     /// The coordinate system of this offset.
     const UNIT: OffsetUnit;
 
