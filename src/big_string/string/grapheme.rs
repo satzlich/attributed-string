@@ -6,6 +6,36 @@ use unicode_segmentation::{GraphemeCursor, GraphemeIncomplete};
 use super::{BigString, ByteOffset, Counter, TextSummary};
 
 impl<N: Counter, T: Counter> BigString<N, T> {
+    /// Floors an in-bounds byte offset to an extended-grapheme boundary.
+    ///
+    /// The offset may be inside a UTF-8 character. Panics if it exceeds the byte length.
+    pub fn floor_grapheme_boundary(&self, offset: ByteOffset) -> ByteOffset {
+        let offset = self.floor_char_boundary(offset);
+        if self.is_grapheme_boundary(offset.0) {
+            offset
+        } else {
+            ByteOffset(
+                self.grapheme_boundary_before(offset.0)
+                    .expect("a preceding grapheme boundary exists"),
+            )
+        }
+    }
+
+    /// Ceils an in-bounds byte offset to an extended-grapheme boundary.
+    ///
+    /// The offset may be inside a UTF-8 character. Panics if it exceeds the byte length.
+    pub fn ceil_grapheme_boundary(&self, offset: ByteOffset) -> ByteOffset {
+        let offset = self.ceil_char_boundary(offset);
+        if self.is_grapheme_boundary(offset.0) {
+            offset
+        } else {
+            ByteOffset(
+                self.grapheme_boundary_after(offset.0)
+                    .expect("a following grapheme boundary exists"),
+            )
+        }
+    }
+
     /// Returns whether a byte position is an extended-grapheme boundary.
     ///
     /// The position must be an in-bounds character boundary; this is not fully checked.

@@ -46,7 +46,7 @@ fn exact_grapheme_conversions_and_edits() {
     assert_boundaries("a\u{0301}\u{0327}😀");
 }
 
-/// Checks every scalar and end position against the flat grapheme oracle.
+/// Checks scalar positions and every byte offset against the flat grapheme oracle.
 fn assert_boundaries(text: &str) {
     type GraphemeText = BigString<Off, Off>;
     let tree = GraphemeText::from_text(text);
@@ -72,6 +72,26 @@ fn assert_boundaries(text: &str) {
         assert_eq!(
             tree.grapheme_boundary_after(scalar),
             boundaries.iter().copied().find(|&byte| byte > scalar)
+        );
+    }
+
+    for byte in 0..=text.len() {
+        let floor = boundaries
+            .iter()
+            .copied()
+            .rev()
+            .find(|&b| b <= byte)
+            .unwrap();
+        let ceil = boundaries.iter().copied().find(|&b| b >= byte).unwrap();
+        assert_eq!(
+            tree.floor_grapheme_boundary(ByteOffset(byte)),
+            ByteOffset(floor),
+            "floor at byte {byte} in {text:?}"
+        );
+        assert_eq!(
+            tree.ceil_grapheme_boundary(ByteOffset(byte)),
+            ByteOffset(ceil),
+            "ceil at byte {byte} in {text:?}"
         );
     }
 }

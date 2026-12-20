@@ -130,24 +130,29 @@ operations use exact byte coordinates. Substrings and text replacements
 require character-aligned ranges; call the `BigString` normalization helpers
 through `value.text()` when input coordinates may need conversion or clipping.
 
-Grapheme boundary queries require an in-bounds UTF-8 character boundary; this
-precondition is not fully checked. Callers can check or normalize uncertain
-byte offsets explicitly:
+`is_grapheme_boundary`, `grapheme_boundary_before`, and
+`grapheme_boundary_after` require an in-bounds UTF-8 character boundary; this
+precondition is not fully checked. Use the character or grapheme boundary
+helpers to normalize uncertain byte offsets:
 
 ```rust
 use attributed_string::{BigString, ByteOffset, Off};
 
-let text = BigString::<Off, Off>::from_text("a😀b");
+let text = BigString::<Off, Off>::from_text("a\u{0301}😀b");
 let offset = ByteOffset(2);
 assert!(!text.is_char_boundary(offset));
 let boundary = text.floor_char_boundary(offset);
 assert_eq!(boundary, ByteOffset(1));
-assert!(text.is_grapheme_boundary(boundary.0));
+assert!(!text.is_grapheme_boundary(boundary.0));
+assert_eq!(text.floor_grapheme_boundary(offset), ByteOffset(0));
+assert_eq!(text.ceil_grapheme_boundary(offset), ByteOffset(3));
 ```
 
 `is_char_boundary`, `floor_char_boundary`, and `ceil_char_boundary` accept the
 end position and panic beyond it. These methods find character boundaries, not
-necessarily grapheme boundaries.
+necessarily grapheme boundaries. `floor_grapheme_boundary` and
+`ceil_grapheme_boundary` also accept any in-bounds byte offset and the end
+position, and panic beyond it.
 
 Grapheme queries use extended grapheme clusters from `unicode-segmentation`
 1.13.3 or a compatible 1.x release. Results can change when the resolved

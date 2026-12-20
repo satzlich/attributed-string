@@ -94,9 +94,25 @@ fn public_grapheme_queries_preserve_snapshots() {
     assert!(!text.is_grapheme_boundary(2));
     assert_eq!(text.grapheme_boundary_after(1), Some(4));
     assert_eq!(text.grapheme_boundary_before(4), Some(1));
+    assert_eq!(text.floor_grapheme_boundary(ByteOffset(3)), ByteOffset(1));
+    assert_eq!(text.ceil_grapheme_boundary(ByteOffset(3)), ByteOffset(4));
     let edited = text.delete(ByteOffset(1)..ByteOffset(2));
     assert_eq!(edited.grapheme_boundary_after(0), Some(3));
     assert_eq!(text.grapheme_boundary_after(0), Some(1));
+    assert_eq!(edited.floor_grapheme_boundary(ByteOffset(1)), ByteOffset(0));
+    assert_eq!(text.floor_grapheme_boundary(ByteOffset(1)), ByteOffset(1));
+}
+
+#[test]
+fn grapheme_boundary_normalizers_reject_out_of_bounds_offsets() {
+    let text = BigString::<On, On>::from_text("😀");
+    let empty = BigString::<On, On>::from_text("");
+    assert_eq!(empty.floor_grapheme_boundary(ByteOffset(0)), ByteOffset(0));
+    assert_eq!(empty.ceil_grapheme_boundary(ByteOffset(0)), ByteOffset(0));
+    for offset in [ByteOffset(5), ByteOffset(usize::MAX)] {
+        assert!(std::panic::catch_unwind(|| text.floor_grapheme_boundary(offset)).is_err());
+        assert!(std::panic::catch_unwind(|| text.ceil_grapheme_boundary(offset)).is_err());
+    }
 }
 
 #[test]
