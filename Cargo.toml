@@ -1,12 +1,18 @@
 [package]
 name = "attributed-string"
 version = "0.1.0"
+description = "Persistent UTF-8 attributed strings with mutable editing"
 edition = "2024"
 rust-version = "1.90"
 license = "Apache-2.0"
+include = ["/Cargo.toml", "/Cargo.lock", "/LICENSE", "/README.md", "/src/**", "/tests/**"]
 
 [dependencies]
 arrayvec = "0.7"
 gpui_sum_tree = "0.3.0"
 log = "0.4"
-unicode-segmentation = "=1.13.3"
+unicode-segmentation = "1.13.3"
+
+[dev-dependencies]
+smol_str = "0.3.7"
+sorted_vector_map = "0.2.1"

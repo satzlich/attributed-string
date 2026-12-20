@@ -1,6 +1,6 @@
 use std::hint::black_box;
 
-use attributed_string::{BigString, ByteOffset, Counter, Off, On};
+use attributed_string::{BigString, ByteOffset, On};
 use zed_rope::Rope as Zed;
 
 #[path = "../common/mod.rs"]
@@ -14,14 +14,10 @@ fn time(name: &str, case: &str, run: impl FnMut()) {
 }
 
 fn main() {
-    if std::env::var_os("BENCH_OFF").is_some() {
-        run::<Off, Off>();
-    } else {
-        run::<On, On>();
-    }
+    run();
 }
 
-fn run<N: Counter, T: Counter>() {
+fn run() {
     let fixtures = [
         ("empty", String::new()),
         ("small", "x".to_owned()),
@@ -44,13 +40,13 @@ fn run<N: Counter, T: Counter>() {
         println!("case,sample,ns_per_operation");
     }
     for (name, text) in fixtures {
-        let big = BigString::<N, T>::from_text(&text);
+        let big = BigString::<On, On>::from_text(&text);
         let zed = Zed::from(text.as_str());
         let same_big = big.clone();
         let same_zed = zed.clone();
-        let distinct_big = BigString::<N, T>::from_text(&text);
+        let distinct_big = BigString::<On, On>::from_text(&text);
         let distinct_zed = Zed::from(text.as_str());
-        let replacement = BigString::<N, T>::from_text("X");
+        let replacement = BigString::<On, On>::from_text("X");
         let end = text.len();
         let expected = format!("{text}X");
         assert_eq!(
@@ -95,7 +91,7 @@ fn run<N: Counter, T: Counter>() {
         }
         time(name, "construct/big", || {
             for _ in 0..N {
-                black_box(BigString::<N, T>::from_text(black_box(&text)));
+                black_box(BigString::<On, On>::from_text(black_box(&text)));
             }
         });
         time(name, "construct/zed", || {

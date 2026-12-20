@@ -1,11 +1,8 @@
-//! Flat-string reference helpers and boundary tests for future text storage.
+//! Flat-string reference helpers and boundary tests for persistent text.
 
-use crate::big_string::{
-    BigString as GenericBigString,
-    coordinates::{ByteOffset, Utf8Offset, Utf16Offset, Utf32Offset},
-};
+use super::super::super::coordinates::{ByteOffset, Utf8Offset, Utf16Offset, Utf32Offset};
 
-type BigString = GenericBigString;
+type BigString = super::super::BigString;
 
 /// Text lengths in bytes, UTF-16 code units, and Unicode scalar values.
 #[derive(Debug, PartialEq, Eq)]
@@ -158,8 +155,9 @@ fn typed_conversions_match_flat_boundaries() {
             (text, tree)
         })
         .collect();
-    let edited = BigString::from_text(&format!("{}é日😀end", "a".repeat(127)))
-        .insert(Utf16Offset(127), &BigString::from_text("😀"));
+    let text = BigString::from_text(&format!("{}é日😀end", "a".repeat(127)));
+    let insertion = text.normalize_point(Utf16Offset(127));
+    let edited = text.insert(insertion, &BigString::from_text("😀"));
     cases.push((format!("{}😀é日😀end", "a".repeat(127)), edited));
 
     for (text, tree) in cases {
@@ -278,16 +276,18 @@ fn typed_ranges_and_edits_validate_before_slicing() {
         Utf32Offset(3)..Utf32Offset(3)
     );
 
+    let query_range = text.normalize_query_range(Utf16Offset(1)..Utf16Offset(3));
     assert_eq!(
-        text.substring(Utf16Offset(1)..Utf16Offset(3))
+        text.substring(query_range)
             .chunks()
             .flatten()
             .copied()
             .collect::<Vec<_>>(),
         "😀".as_bytes()
     );
+    let edit_range = text.normalize_edit_range(Utf32Offset(1)..Utf32Offset(2));
     assert_eq!(
-        text.replace(Utf32Offset(1)..Utf32Offset(2), &replacement)
+        text.replace(edit_range, &replacement)
             .chunks()
             .flatten()
             .copied()

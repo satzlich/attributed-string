@@ -1,69 +1,43 @@
 //! Tests for persistent text storage and edits.
 
-use sum_tree::Item;
+mod flat_text;
+mod grapheme;
+mod metrics;
 
-use super::metrics::On;
+use super::super::{coordinates::Utf16Offset, metrics::On};
 use super::{edit::result_length, *};
 
 type BigString = super::BigString;
 type Chunk = super::Chunk;
 
-/// Bitmaps distinguish scalar starts from extra UTF-16 code units.
 #[test]
-fn chunk_bitmaps_index_unicode_scalars() {
-    let chunk = Chunk::new("a😀é".as_bytes());
-    assert_eq!(chunk.scalar_starts, (1 << 0) | (1 << 1) | (1 << 5));
-    assert_eq!(chunk.utf16_units, (1 << 0) | (1 << 1) | (1 << 2) | (1 << 5));
+fn shared_normalization_clips_queries_and_expands_edits() {
+    use super::super::coordinates::{Utf16Offset, Utf32Offset};
 
-    let end = Chunk::new(format!("{}😀", "a".repeat(124)).as_bytes());
-    assert_eq!(end.summary(()).utf16, 126);
-    assert_ne!(end.utf16_units & (1u128 << 125), 0);
-}
+    let text = BigString::from_text("a😀b");
 
-/// UTF-8 starts and surrogate units are indexed across block and word boundaries.
-#[test]
-fn chunk_bitmaps_match_mixed_utf8_at_block_edges() {
-    for suffix in [
-        "😀é日\t",
-        "\0\u{7f}\u{80}\u{7ff}\u{800}\u{d7ff}\u{e000}\u{ffff}\u{10000}\u{10ffff}",
-    ] {
-        for prefix in 0..=CHUNK_BYTES - suffix.len() {
-            let text = format!("{}{suffix}", "a".repeat(prefix));
-            let chunk = Chunk::new(text.as_bytes());
-            let mut starts = 0u128;
-            let mut units = 0u128;
-            for (index, ch) in text.char_indices() {
-                starts |= 1u128 << index;
-                units |= 1u128 << index;
-                if ch.len_utf16() == 2 {
-                    units |= 1u128 << (index + 1);
-                }
-            }
-            assert_eq!((chunk.scalar_starts, chunk.utf16_units), (starts, units));
-        }
-    }
-}
-
-/// Bitmap prefix counts agree with flat text at every scalar boundary.
-#[test]
-fn bitmap_prefixes_match_text() {
-    let text = format!("{}😀é日", "a".repeat(119));
-    let chunk = Chunk::new(text.as_bytes());
-    for byte in (0..=text.len()).filter(|&offset| text.is_char_boundary(offset)) {
-        let prefix_mask = if byte == 128 {
-            u128::MAX
-        } else {
-            (1u128 << byte) - 1
-        };
-        assert_eq!(
-            (chunk.scalar_starts & prefix_mask).count_ones() as usize,
-            text[..byte].chars().count()
-        );
-        assert_eq!(
-            (chunk.utf16_units & prefix_mask).count_ones() as usize,
-            text[..byte].encode_utf16().count()
-        );
-    }
+    assert_eq!(
+        text.normalize_query_range(ByteOffset(2)..ByteOffset(3)),
+        ByteOffset(5)..ByteOffset(5)
+    );
+    assert_eq!(
+        text.normalize_edit_range(ByteOffset(2)..ByteOffset(2)),
+        ByteOffset(1)..ByteOffset(5)
+    );
+    assert_eq!(
+        text.normalize_edit_range(ByteOffset(2)..ByteOffset(3)),
+        ByteOffset(1)..ByteOffset(5)
+    );
+    assert_eq!(
+        text.normalize_edit_range(Utf16Offset(2)..Utf16Offset(2)),
+        ByteOffset(1)..ByteOffset(1)
+    );
+    assert_eq!(text.normalize_point(ByteOffset(2)), ByteOffset(1));
+    assert_eq!(text.normalize_point(Utf16Offset(2)), ByteOffset(1));
+    assert_eq!(text.normalize_point(Utf32Offset(1)), ByteOffset(1));
+    assert!(
+        std::panic::catch_unwind(|| text.normalize_point(ByteOffset(text.len_bytes()))).is_err()
+    );
 }
 
 /// Identical text compares equal even when stored in different chunks.
@@ -165,7 +139,7 @@ fn slicing_and_replacement_match_flat_text() {
 }
 
 #[test]
-fn short_substrings_preserve_clipping_and_metrics() {
+fn short_substrings_preserve_explicit_clipping_and_metrics() {
     fn check<N: Counter, T: Counter>() {
         let text = format!("{}😀é\n\t{}🚀end", "a".repeat(126), "b".repeat(130));
         let tree = super::BigString::<N, T>::from_text(&text);
@@ -208,7 +182,8 @@ fn short_substrings_preserve_clipping_and_metrics() {
                     last -= 1;
                 }
                 let expected = &text[first..last.max(first)];
-                let slice = tree.substring(ByteOffset(start)..ByteOffset(end));
+                let range = tree.normalize_query_range(ByteOffset(start)..ByteOffset(end));
+                let slice = tree.substring(range);
                 assert_eq!(
                     slice.chunks().flatten().copied().collect::<Vec<_>>(),
                     expected.as_bytes()
@@ -224,8 +199,8 @@ fn short_substrings_preserve_clipping_and_metrics() {
             tree.chunks().next().unwrap().as_ptr(),
             full.chunks().next().unwrap().as_ptr()
         );
-        let typed = tree
-            .substring(super::coordinates::Utf16Offset(125)..super::coordinates::Utf16Offset(129));
+        let range = tree.normalize_query_range(Utf16Offset(125)..Utf16Offset(129));
+        let typed = tree.substring(range);
         assert_eq!(
             typed.chunks().flatten().copied().collect::<Vec<_>>(),
             "a😀é".as_bytes()
@@ -237,9 +212,9 @@ fn short_substrings_preserve_clipping_and_metrics() {
     check::<On, On>();
 }
 
-/// Character-interior ranges match Zed's inward slice and outward edit clipping.
+/// Explicit normalization preserves inward query clipping and outward edit clipping.
 #[test]
-fn interior_byte_ranges_preserve_valid_utf8() {
+fn normalized_interior_byte_ranges_preserve_valid_utf8() {
     type Tracked = super::BigString<On, On>;
     for text in [
         "a😀bé".to_owned(),
@@ -268,8 +243,10 @@ fn interior_byte_ranges_preserve_valid_utf8() {
                 };
                 let slice_start = ceil(start);
                 let slice_end = floor(end).max(slice_start);
-                let slice = tree.substring(ByteOffset(start)..ByteOffset(end));
-                let edited = tree.replace(ByteOffset(start)..ByteOffset(end), &replacement);
+                let query_range = tree.normalize_query_range(ByteOffset(start)..ByteOffset(end));
+                let edit_range = tree.normalize_edit_range(ByteOffset(start)..ByteOffset(end));
+                let slice = tree.substring(query_range);
+                let edited = tree.replace(edit_range, &replacement);
                 let expected = format!("{}X😀\n{}", &text[..floor(start)], &text[ceil(end)..]);
                 for (result, expected) in [
                     (slice, &text[slice_start..slice_end]),
@@ -399,7 +376,8 @@ fn editing_conveniences_handle_empty_and_self_derived_inputs() {
         &text.delete(ByteOffset(0)..ByteOffset(text.summary().bytes)),
         "",
     );
-    assert_matches(&text.insert(ByteOffset(2), &empty), "ab");
+    let replacement_range = text.normalize_edit_range(ByteOffset(2)..ByteOffset(2));
+    assert_matches(&text.replace(replacement_range, &empty), "ab");
 }
 
 /// Seam repair merges short chunks and redistributes oversized pairs.
@@ -461,6 +439,11 @@ fn asserts_invalid_ranges() {
             .is_err()
         );
     }
+    assert!(std::panic::catch_unwind(|| tree.substring(ByteOffset(2)..ByteOffset(3))).is_err());
+    assert!(
+        std::panic::catch_unwind(|| { tree.replace(ByteOffset(2)..ByteOffset(3), &replacement) })
+            .is_err()
+    );
     assert_matches(&tree, "a😀é");
 }
 

@@ -1,0 +1,13 @@
+[package]
+name = "attributed-string-comparison"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+publish = false
+
+[dependencies]
+attributed-string = { path = "../.." }
+sorted_vector_map = "0.2"
+
+[profile.release]
+strip = false

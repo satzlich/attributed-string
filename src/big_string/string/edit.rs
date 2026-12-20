@@ -9,11 +9,52 @@ use super::{
 };
 
 impl<N: Counter, T: Counter> BigString<N, T> {
-    /// Returns a persistent slice of a half-open range, logging via `log` and clipping interior
-    /// byte endpoints inward.
+    /// Converts a typed range to bytes and clips its endpoints inward to character boundaries.
+    ///
+    /// Use the returned byte range with query and slicing methods when input endpoints may fall
+    /// inside UTF-8 characters.
     /// Panics if the range is reversed or out of bounds.
-    pub fn substring<O: TextOffset>(&self, range: Range<O>) -> Self {
+    pub fn normalize_query_range<O: TextOffset>(&self, range: Range<O>) -> Range<ByteOffset> {
         let range = self.convert_range::<O, ByteOffset>(range);
+        let range = self.clip_text_range(range.start.0..range.end.0);
+        ByteOffset(range.start)..ByteOffset(range.end)
+    }
+
+    /// Converts a typed range to bytes and clips its endpoints outward to character boundaries.
+    ///
+    /// Use the returned byte range with editing methods when input endpoints may fall inside
+    /// UTF-8 characters.
+    /// Panics if the range is reversed or out of bounds.
+    pub fn normalize_edit_range<O: TextOffset>(&self, range: Range<O>) -> Range<ByteOffset> {
+        let range = self.convert_range::<O, ByteOffset>(range);
+        let start = Self::report_char_boundaries(
+            range.start.0,
+            self.char_boundaries_unlogged(range.start.0),
+        )
+        .0;
+        let end =
+            Self::report_char_boundaries(range.end.0, self.char_boundaries_unlogged(range.end.0)).1;
+        ByteOffset(start)..ByteOffset(end)
+    }
+
+    /// Converts a typed point to bytes and floors it to the containing scalar boundary.
+    ///
+    /// Use the returned byte offset with point queries when the input may fall inside a UTF-8
+    /// character.
+    /// Panics if the point is at or beyond the end or out of bounds.
+    pub fn normalize_point<O: TextOffset>(&self, position: O) -> ByteOffset {
+        let position = self.convert_offset::<O, ByteOffset>(position);
+        assert!(
+            position.0 < self.len_bytes(),
+            "point is at or beyond the end"
+        );
+        ByteOffset(self.char_boundaries_unlogged(position.0).0)
+    }
+
+    /// Returns a persistent slice of a half-open, character-aligned byte range.
+    /// Panics if the range is reversed, out of bounds, or not character-aligned.
+    pub fn substring(&self, range: Range<ByteOffset>) -> Self {
+        self.assert_char_aligned_range(&range);
         let range = range.start.0..range.end.0;
         let text_len = self.len_bytes();
         if range.start == 0 && range.end == text_len {
@@ -30,17 +71,8 @@ impl<N: Counter, T: Counter> BigString<N, T> {
             let chunk = chunk.expect("in-bounds offset must have a chunk");
             // Complete chunks remain on the sharing-preserving slice path.
             if range.end <= end.bytes && (range.start != start.bytes || range.end != end.bytes) {
-                let first = Self::report_char_boundaries(
-                    range.start,
-                    Self::chunk_char_boundaries(chunk, start.bytes, range.start),
-                )
-                .1;
-                let last = Self::report_char_boundaries(
-                    range.end,
-                    Self::chunk_char_boundaries(chunk, start.bytes, range.end),
-                )
-                .0
-                .max(first);
+                let first = range.start;
+                let last = range.end;
                 if first == last {
                     return Self::default();
                 }
@@ -48,15 +80,15 @@ impl<N: Counter, T: Counter> BigString<N, T> {
                 return Self(SumTree::from_item(Chunk::from_str(text), ()));
             }
         }
-        self.slice_validated(self.clip_text_range(range))
+        self.slice_validated(range)
     }
 
-    /// Returns a new string with the half-open range replaced, logging via `log` and clipping
-    /// interior byte endpoints outward (so an empty range inside a character replaces it).
-    /// Panics if the range is invalid or the result's byte length overflows.
-    pub fn replace<O: TextOffset>(&self, range: Range<O>, replacement: &Self) -> Self {
-        let range = self.convert_range::<O, ByteOffset>(range);
-        let range = self.char_boundaries(range.start.0).0..self.char_boundaries(range.end.0).1;
+    /// Returns a new string with the half-open, character-aligned byte range replaced.
+    /// Panics if the range is reversed, out of bounds, not character-aligned, or the result's byte
+    /// length overflows.
+    pub fn replace(&self, range: Range<ByteOffset>, replacement: &Self) -> Self {
+        self.assert_char_aligned_range(&range);
+        let range = range.start.0..range.end.0;
         result_length(
             self.summary().bytes,
             range.end - range.start,
@@ -93,17 +125,16 @@ impl<N: Counter, T: Counter> BigString<N, T> {
         result
     }
 
-    /// Returns a new string with text inserted, replacing the character if the byte offset is
-    /// inside it.
-    /// Panics if the offset is out of bounds or the result's byte length overflows.
-    pub fn insert<O: TextOffset>(&self, offset: O, text: &Self) -> Self {
+    /// Returns a new string with text inserted at a character-aligned byte offset.
+    /// Panics if the offset is out of bounds, not character-aligned, or the result's byte length
+    /// overflows.
+    pub fn insert(&self, offset: ByteOffset, text: &Self) -> Self {
         self.replace(offset..offset, text)
     }
 
-    /// Returns a new string with the half-open range deleted, logging via `log` and clipping
-    /// interior byte endpoints outward.
-    /// Panics if the range is reversed or out of bounds.
-    pub fn delete<O: TextOffset>(&self, range: Range<O>) -> Self {
+    /// Returns a new string with the half-open, character-aligned byte range deleted.
+    /// Panics if the range is reversed, out of bounds, or not character-aligned.
+    pub fn delete(&self, range: Range<ByteOffset>) -> Self {
         self.replace(range, &Self::default())
     }
 
@@ -157,15 +188,29 @@ impl<N: Counter, T: Counter> BigString<N, T> {
         Some(result)
     }
 
+    /// Asserts that a byte range is ordered, in bounds, and character-aligned.
+    pub(crate) fn assert_char_aligned_range(&self, range: &Range<ByteOffset>) {
+        assert!(range.start <= range.end, "range start exceeds range end");
+        assert!(range.end.0 <= self.len_bytes(), "byte range out of bounds");
+        assert!(
+            self.is_char_boundary(range.start),
+            "range start is not a character boundary"
+        );
+        assert!(
+            self.is_char_boundary(range.end),
+            "range end is not a character boundary"
+        );
+    }
+
     /// Clips a validated byte range inward to character boundaries.
-    pub(super) fn clip_text_range(&self, range: Range<usize>) -> Range<usize> {
+    pub(crate) fn clip_text_range(&self, range: Range<usize>) -> Range<usize> {
         let start = self.char_boundaries(range.start).1;
         let end = self.char_boundaries(range.end).0.max(start);
         start..end
     }
 
     /// Reports an interior byte position and returns its surrounding boundaries.
-    pub(super) fn report_char_boundaries(
+    pub(crate) fn report_char_boundaries(
         position: usize,
         boundaries: (usize, usize),
     ) -> (usize, usize) {
@@ -183,7 +228,7 @@ impl<N: Counter, T: Counter> BigString<N, T> {
     }
 
     /// Finds the character boundaries surrounding a validated byte position.
-    pub(super) fn char_boundaries_unlogged(&self, position: usize) -> (usize, usize) {
+    pub(crate) fn char_boundaries_unlogged(&self, position: usize) -> (usize, usize) {
         if position == self.summary().bytes {
             return (position, position);
         }
@@ -195,7 +240,7 @@ impl<N: Counter, T: Counter> BigString<N, T> {
     }
 
     /// Finds the boundaries around a position within a chunk.
-    pub(super) fn chunk_char_boundaries(
+    pub(crate) fn chunk_char_boundaries(
         chunk: &Chunk<N, T>,
         start: usize,
         position: usize,
