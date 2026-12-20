@@ -1,18 +1,19 @@
-use std::{collections::BTreeMap, hint::black_box, time::Instant};
+use std::{hint::black_box, time::Instant};
 
 use attributed_string::{
     AttributeMap, AttributedString, ByteOffset, MutableAttributedString, Off, Property,
 };
+use sorted_vector_map::SortedVectorMap;
 
-#[derive(Clone, Debug, Default, PartialEq)]
-struct Map(BTreeMap<&'static str, usize>);
+#[derive(Clone, PartialEq)]
+struct Map(SortedVectorMap<&'static str, usize>);
 
 impl AttributeMap for Map {
     type Key = &'static str;
     type Value = usize;
 
     fn new() -> Self {
-        Self::default()
+        Self(SortedVectorMap::new())
     }
 
     fn get(&self, key: &Self::Key) -> Option<&Self::Value> {
