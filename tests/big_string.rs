@@ -109,18 +109,18 @@ fn public_operations_reject_invalid_positions() {
 }
 
 #[test]
-fn interior_byte_edits_clip_like_zed() {
+fn interior_byte_edits_use_explicit_normalization() {
     let text = BigString::<On, On>::from_text("a😀bé");
     let x = BigString::from_text("X");
     let content = |value: &BigString<On, On>| {
         String::from_utf8(value.chunks().flatten().copied().collect()).unwrap()
     };
-    assert_eq!(content(&text.substring(ByteOffset(2)..ByteOffset(6))), "b");
-    assert_eq!(
-        content(&text.replace(ByteOffset(2)..ByteOffset(2), &x)),
-        "aXbé"
-    );
-    assert_eq!(content(&text.delete(ByteOffset(6)..ByteOffset(7))), "a😀b");
+    let range = text.normalize_query_range(ByteOffset(2)..ByteOffset(6));
+    assert_eq!(content(&text.substring(range)), "b");
+    let range = text.normalize_edit_range(ByteOffset(2)..ByteOffset(2));
+    assert_eq!(content(&text.replace(range, &x)), "aXbé");
+    let range = text.normalize_edit_range(ByteOffset(6)..ByteOffset(7));
+    assert_eq!(content(&text.delete(range)), "a😀b");
     assert_eq!(content(&text), "a😀bé");
 }
 
@@ -151,44 +151,57 @@ fn clipping_reports_character_interior_offsets() {
     log::set_max_level(log::LevelFilter::Error);
 
     let text = BigString::<Off, Off>::from_text("a😀");
-    text.substring(ByteOffset(2)..ByteOffset(2));
+    let range = text.normalize_query_range(ByteOffset(2)..ByteOffset(2));
+    text.substring(range);
     assert_eq!(REPORTED.get(), 2);
     REPORTED.set(0);
-    text.substring(ByteOffset(2)..ByteOffset(4));
+    let range = text.normalize_query_range(ByteOffset(2)..ByteOffset(4));
+    text.substring(range);
     assert_eq!(REPORTED.get(), 1);
     REPORTED.set(0);
-    text.substring(ByteOffset(1)..ByteOffset(2));
+    let range = text.normalize_query_range(ByteOffset(1)..ByteOffset(2));
+    text.substring(range);
     assert_eq!(REPORTED.get(), 1);
     REPORTED.set(0);
-    let _ = text.chunks_in_range(ByteOffset(2)..ByteOffset(4));
+    let range = text.normalize_query_range(ByteOffset(2)..ByteOffset(4));
+    let _ = text.chunks_in_range(range);
     assert_eq!(REPORTED.get(), 1);
     REPORTED.set(0);
-    let _ = text.chunks_in_range(ByteOffset(2)..ByteOffset(2));
+    let range = text.normalize_query_range(ByteOffset(2)..ByteOffset(2));
+    let _ = text.chunks_in_range(range);
     assert_eq!(REPORTED.get(), 2);
     REPORTED.set(0);
-    let _ = text.reversed_chunks_in_range(ByteOffset(2)..ByteOffset(2));
+    let range = text.normalize_query_range(ByteOffset(2)..ByteOffset(2));
+    let _ = text.reversed_chunks_in_range(range);
     assert_eq!(REPORTED.get(), 2);
     REPORTED.set(0);
-    let _ = text.chars_in_range(ByteOffset(2)..ByteOffset(2));
+    let range = text.normalize_query_range(ByteOffset(2)..ByteOffset(2));
+    let _ = text.chars_in_range(range);
     assert_eq!(REPORTED.get(), 2);
     REPORTED.set(0);
-    let _ = text.reversed_chars_in_range(ByteOffset(2)..ByteOffset(2));
+    let range = text.normalize_query_range(ByteOffset(2)..ByteOffset(2));
+    let _ = text.reversed_chars_in_range(range);
     assert_eq!(REPORTED.get(), 2);
     REPORTED.set(0);
     let multi_chunk = BigString::<Off, Off>::from_text(&format!("{}😀", "a".repeat(126)));
-    let _ = multi_chunk.chunks_in_range(ByteOffset(0)..ByteOffset(127));
+    let range = multi_chunk.normalize_query_range(ByteOffset(0)..ByteOffset(127));
+    let _ = multi_chunk.chunks_in_range(range);
     assert_eq!(REPORTED.get(), 1);
     REPORTED.set(0);
-    let _ = multi_chunk.reversed_chunks_in_range(ByteOffset(127)..ByteOffset(130));
+    let range = multi_chunk.normalize_query_range(ByteOffset(127)..ByteOffset(130));
+    let _ = multi_chunk.reversed_chunks_in_range(range);
     assert_eq!(REPORTED.get(), 1);
     REPORTED.set(0);
-    assert_eq!(text.string_in_range(ByteOffset(2)..ByteOffset(4)), "");
+    let range = text.normalize_query_range(ByteOffset(2)..ByteOffset(4));
+    assert_eq!(text.string_in_range(range), "");
     assert_eq!(REPORTED.get(), 1);
     REPORTED.set(0);
-    assert_eq!(text.string_in_range(ByteOffset(0)..ByteOffset(2)), "a");
+    let range = text.normalize_query_range(ByteOffset(0)..ByteOffset(2));
+    assert_eq!(text.string_in_range(range), "a");
     assert_eq!(REPORTED.get(), 1);
     REPORTED.set(0);
-    assert_eq!(text.string_in_range(ByteOffset(2)..ByteOffset(2)), "");
+    let range = text.normalize_query_range(ByteOffset(2)..ByteOffset(2));
+    assert_eq!(text.string_in_range(range), "");
     assert_eq!(REPORTED.get(), 2);
 }
 
@@ -199,12 +212,12 @@ fn zero_range_iterators_validate_and_stay_empty() {
     assert_eq!(chars.next(), None);
     assert_eq!(chars.next(), None);
     assert_eq!(
-        text.reversed_chars_in_range(Utf16Offset(0)..Utf16Offset(0))
+        text.reversed_chars_in_range(ByteOffset(0)..ByteOffset(0))
             .count(),
         0
     );
     assert_eq!(
-        text.chunks_in_range(Utf16Offset(0)..Utf16Offset(0)).count(),
+        text.chunks_in_range(ByteOffset(0)..ByteOffset(0)).count(),
         0
     );
     assert_eq!(
@@ -220,7 +233,7 @@ fn zero_range_iterators_validate_and_stay_empty() {
     );
     assert!(
         std::panic::catch_unwind(|| {
-            let _ = text.reversed_chunks_in_range(Utf16Offset(1)..Utf16Offset(1));
+            let _ = text.reversed_chunks_in_range(ByteOffset(1)..ByteOffset(1));
         })
         .is_err()
     );
@@ -233,7 +246,8 @@ fn zero_range_iterators_validate_and_stay_empty() {
 
     let text = BigString::<On, On>::from_text("😀x");
     assert_eq!(
-        text.chars_in_range(Utf16Offset(0)..Utf16Offset(1)).count(),
+        text.chars_in_range(text.normalize_query_range(Utf16Offset(0)..Utf16Offset(1)))
+            .count(),
         0
     );
     assert_eq!(
@@ -289,13 +303,15 @@ fn text_queries_match_flat_ranges_and_chunk_boundaries() {
             }
             let expected = &text[ceil..end_floor.max(ceil)];
             let range = ByteOffset(p)..ByteOffset(end);
-            assert_eq!(tree.string_in_range(range.clone()), expected);
+            let query_range = tree.normalize_query_range(range.clone());
+            assert_eq!(tree.string_in_range(query_range.clone()), expected);
             assert_eq!(
-                tree.chunks_in_range(range.clone()).collect::<String>(),
+                tree.chunks_in_range(query_range.clone())
+                    .collect::<String>(),
                 expected
             );
             assert_eq!(
-                tree.reversed_chunks_in_range(range.clone())
+                tree.reversed_chunks_in_range(query_range.clone())
                     .collect::<Vec<_>>()
                     .into_iter()
                     .rev()
@@ -303,11 +319,11 @@ fn text_queries_match_flat_ranges_and_chunk_boundaries() {
                 expected
             );
             assert_eq!(
-                tree.chars_in_range(range.clone()).collect::<String>(),
+                tree.chars_in_range(query_range.clone()).collect::<String>(),
                 expected
             );
             assert_eq!(
-                tree.reversed_chars_in_range(range.clone())
+                tree.reversed_chars_in_range(query_range)
                     .collect::<String>(),
                 expected.chars().rev().collect::<String>()
             );
@@ -326,7 +342,7 @@ fn text_queries_match_flat_ranges_and_chunk_boundaries() {
         }
     }
     assert_eq!(
-        tree.string_in_range(Utf16Offset(127)..Utf16Offset(129)),
+        tree.string_in_range(tree.normalize_query_range(Utf16Offset(127)..Utf16Offset(129))),
         "😀é"
     );
     let empty = BigString::<Off, Off>::from_text("");
@@ -378,12 +394,14 @@ fn ranged_iterators_overlap_at_chunk_edges() {
             }
             let expected = &text[first..last.max(first)];
             let range = ByteOffset(start)..ByteOffset(end);
+            let query_range = tree.normalize_query_range(range.clone());
             assert_eq!(
-                tree.chunks_in_range(range.clone()).collect::<String>(),
+                tree.chunks_in_range(query_range.clone())
+                    .collect::<String>(),
                 expected
             );
             assert_eq!(
-                tree.reversed_chunks_in_range(range.clone())
+                tree.reversed_chunks_in_range(query_range)
                     .collect::<Vec<_>>()
                     .into_iter()
                     .rev()
@@ -423,12 +441,14 @@ fn ranged_iterators_preserve_mixed_metric_policies() {
                 }
                 let expected = &text[first..last.max(first)];
                 let range = ByteOffset(start)..ByteOffset(end);
+                let query_range = tree.normalize_query_range(range.clone());
                 assert_eq!(
-                    tree.chunks_in_range(range.clone()).collect::<String>(),
+                    tree.chunks_in_range(query_range.clone())
+                        .collect::<String>(),
                     expected
                 );
                 assert_eq!(
-                    tree.reversed_chunks_in_range(range.clone())
+                    tree.reversed_chunks_in_range(query_range)
                         .collect::<Vec<_>>()
                         .into_iter()
                         .rev()
@@ -445,13 +465,17 @@ fn ranged_iterators_preserve_mixed_metric_policies() {
                 );
             }
             assert_eq!(
-                tree.chunks_in_range(Utf16Offset(126)..Utf16Offset(128))
-                    .collect::<String>(),
+                tree.chunks_in_range(
+                    tree.normalize_query_range(Utf16Offset(126)..Utf16Offset(128))
+                )
+                .collect::<String>(),
                 "😀"
             );
             assert_eq!(
-                tree.reversed_chunks_in_range(Utf32Offset(126)..Utf32Offset(127))
-                    .collect::<String>(),
+                tree.reversed_chunks_in_range(
+                    tree.normalize_query_range(Utf32Offset(126)..Utf32Offset(127))
+                )
+                .collect::<String>(),
                 "😀"
             );
         }};
@@ -530,7 +554,7 @@ fn copied_text_clips_unicode_across_many_chunks() {
     );
     let tree = BigString::<On, On>::from_text(&text);
     assert_eq!(
-        tree.string_in_range(ByteOffset(128)..ByteOffset(500)),
+        tree.string_in_range(tree.normalize_query_range(ByteOffset(128)..ByteOffset(500))),
         text[131..499]
     );
     assert_eq!(

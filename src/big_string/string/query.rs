@@ -3,7 +3,7 @@
 use std::ops::Range;
 use sum_tree::{Bias, Cursor};
 
-use super::{BigString, ByteOffset, Chunk, Counter, TextOffset, TextSummary};
+use super::{BigString, ByteOffset, Chunk, Counter, TextSummary};
 
 impl<N: Counter, T: Counter> BigString<N, T> {
     /// Returns the byte at an in-bounds byte offset.
@@ -53,72 +53,52 @@ impl<N: Counter, T: Counter> BigString<N, T> {
         ByteOffset(self.char_boundaries_unlogged(offset.0).1)
     }
 
-    /// Iterates over text chunks in a typed range, clipping interior byte endpoints inward.
-    /// Clipped endpoints are logged; invalid ranges panic.
-    pub fn chunks_in_range<O: TextOffset>(&self, range: Range<O>) -> impl Iterator<Item = &str> {
+    /// Iterates over text chunks in a character-aligned byte range.
+    /// Panics if the range is reversed, out of bounds, or not character-aligned.
+    pub fn chunks_in_range(&self, range: Range<ByteOffset>) -> impl Iterator<Item = &str> {
         let mut chunks = self.range_chunks(range, false);
         std::iter::from_fn(move || chunks.next_text())
     }
 
-    /// Iterates over text chunks in reverse order, clipping interior byte endpoints inward.
-    /// Clipped endpoints are logged; invalid ranges panic.
-    pub fn reversed_chunks_in_range<O: TextOffset>(
-        &self,
-        range: Range<O>,
-    ) -> impl Iterator<Item = &str> {
+    /// Iterates over text chunks in reverse order within a character-aligned byte range.
+    /// Panics if the range is reversed, out of bounds, or not character-aligned.
+    pub fn reversed_chunks_in_range(&self, range: Range<ByteOffset>) -> impl Iterator<Item = &str> {
         let mut chunks = self.range_chunks(range, true);
         std::iter::from_fn(move || chunks.next_text())
     }
 
-    /// Iterates over the characters in a typed range.
-    /// Interior byte endpoints are clipped inward and logged; invalid ranges panic.
-    pub fn chars_in_range<O: TextOffset>(&self, range: Range<O>) -> impl Iterator<Item = char> {
+    /// Iterates over the characters in a character-aligned byte range.
+    /// Panics if the range is reversed, out of bounds, or not character-aligned.
+    pub fn chars_in_range(&self, range: Range<ByteOffset>) -> impl Iterator<Item = char> {
         self.chunks_in_range(range).flat_map(str::chars)
     }
 
-    /// Iterates over the characters in a typed range in reverse.
-    /// Interior byte endpoints are clipped inward and logged; invalid ranges panic.
-    pub fn reversed_chars_in_range<O: TextOffset>(
-        &self,
-        range: Range<O>,
-    ) -> impl Iterator<Item = char> {
+    /// Iterates over the characters in reverse order within a character-aligned byte range.
+    /// Panics if the range is reversed, out of bounds, or not character-aligned.
+    pub fn reversed_chars_in_range(&self, range: Range<ByteOffset>) -> impl Iterator<Item = char> {
         self.reversed_chunks_in_range(range)
             .flat_map(|chunk| chunk.chars().rev())
     }
 
-    /// Copies a typed range into a string, clipping and logging interior byte endpoints inward.
-    /// Panics if the range is reversed or out of bounds.
-    pub fn string_in_range<O: TextOffset>(&self, range: Range<O>) -> String {
-        let range = self.convert_range::<O, ByteOffset>(range);
+    /// Copies a character-aligned byte range into a string.
+    /// Panics if the range is reversed, out of bounds, or not character-aligned.
+    pub fn string_in_range(&self, range: Range<ByteOffset>) -> String {
+        self.assert_char_aligned_range(&range);
         let range = range.start.0..range.end.0;
         if range.is_empty() {
-            self.clip_text_range(range);
             return String::new();
         }
 
         let mut cursor = self.0.cursor::<TextSummary<N, T>>(());
         cursor.seek(&ByteOffset(range.start), Bias::Right);
-        let chunk = cursor.item().expect("nonempty range starts in a chunk");
-        let start = Self::report_char_boundaries(
-            range.start,
-            Self::chunk_char_boundaries(chunk, cursor.start().bytes, range.start),
-        )
-        .1;
+        cursor.item().expect("nonempty range starts in a chunk");
+        let start = range.start;
         let mut result = String::with_capacity(range.len());
-        // Check the end boundary when traversal reaches it, avoiding a second seek.
         loop {
             let chunk = cursor.item().expect("range ends in a chunk");
             let chunk_start = cursor.start().bytes;
             let chunk_end = cursor.end().bytes;
-            let end = if range.end <= chunk_end {
-                Self::report_char_boundaries(
-                    range.end,
-                    Self::chunk_char_boundaries(chunk, chunk_start, range.end),
-                )
-                .0
-            } else {
-                chunk_end
-            };
+            let end = range.end.min(chunk_end);
             let begin = start.max(chunk_start);
             if begin < end {
                 result.push_str(&chunk.text[begin - chunk_start..end - chunk_start]);
@@ -173,10 +153,10 @@ impl<N: Counter, T: Counter> BigString<N, T> {
         false
     }
 
-    /// Converts and clips a typed range before traversing its chunks.
-    fn range_chunks<O: TextOffset>(&self, range: Range<O>, reverse: bool) -> RangeChunks<'_, N, T> {
-        let range = self.convert_range::<O, ByteOffset>(range);
-        RangeChunks::new_text(self, range.start.0..range.end.0, reverse)
+    /// Validates a text range before traversing its chunks.
+    fn range_chunks(&self, range: Range<ByteOffset>, reverse: bool) -> RangeChunks<'_, N, T> {
+        self.assert_char_aligned_range(&range);
+        RangeChunks::new(self, range.start.0..range.end.0, reverse)
     }
 }
 
@@ -202,42 +182,6 @@ impl<'a, N: Counter, T: Counter> RangeChunks<'a, N, T> {
             range,
             reverse,
         }
-    }
-
-    /// Clips text range endpoints and positions the cursor unless the range starts and ends at zero.
-    fn new_text(text: &'a BigString<N, T>, range: Range<usize>, reverse: bool) -> Self {
-        if range.start == 0 && range.end == 0 {
-            // Zero is a character boundary, and an empty range never accesses the unseeked cursor.
-            return Self {
-                cursor: text.0.cursor::<ByteOffset>(()),
-                range,
-                reverse,
-            };
-        }
-        let mut result = Self::new(text, range, reverse);
-        let boundary = |position| {
-            let boundaries = match result.cursor.item() {
-                Some(chunk)
-                    if position >= result.cursor.start().0
-                        && position <= result.cursor.start().0 + chunk.text.len() =>
-                {
-                    BigString::chunk_char_boundaries(chunk, result.cursor.start().0, position)
-                }
-                _ => text.char_boundaries_unlogged(position),
-            };
-            BigString::<N, T>::report_char_boundaries(position, boundaries)
-        };
-        let start = boundary(result.range.start).1;
-        let end = boundary(result.range.end).0.max(start);
-        result.range = start..end;
-        if !result.range.is_empty() && result.cursor.item().is_some() {
-            if reverse && end <= result.cursor.start().0 {
-                result.cursor.prev();
-            } else if !reverse && start >= result.cursor.end().0 {
-                result.cursor.next();
-            }
-        }
-        result
     }
 
     /// Returns the next chunk and its local byte range.

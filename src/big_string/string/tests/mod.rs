@@ -139,7 +139,7 @@ fn slicing_and_replacement_match_flat_text() {
 }
 
 #[test]
-fn short_substrings_preserve_clipping_and_metrics() {
+fn short_substrings_preserve_explicit_clipping_and_metrics() {
     fn check<N: Counter, T: Counter>() {
         let text = format!("{}😀é\n\t{}🚀end", "a".repeat(126), "b".repeat(130));
         let tree = super::BigString::<N, T>::from_text(&text);
@@ -182,7 +182,8 @@ fn short_substrings_preserve_clipping_and_metrics() {
                     last -= 1;
                 }
                 let expected = &text[first..last.max(first)];
-                let slice = tree.substring(ByteOffset(start)..ByteOffset(end));
+                let range = tree.normalize_query_range(ByteOffset(start)..ByteOffset(end));
+                let slice = tree.substring(range);
                 assert_eq!(
                     slice.chunks().flatten().copied().collect::<Vec<_>>(),
                     expected.as_bytes()
@@ -198,7 +199,8 @@ fn short_substrings_preserve_clipping_and_metrics() {
             tree.chunks().next().unwrap().as_ptr(),
             full.chunks().next().unwrap().as_ptr()
         );
-        let typed = tree.substring(Utf16Offset(125)..Utf16Offset(129));
+        let range = tree.normalize_query_range(Utf16Offset(125)..Utf16Offset(129));
+        let typed = tree.substring(range);
         assert_eq!(
             typed.chunks().flatten().copied().collect::<Vec<_>>(),
             "a😀é".as_bytes()
@@ -210,9 +212,9 @@ fn short_substrings_preserve_clipping_and_metrics() {
     check::<On, On>();
 }
 
-/// Character-interior ranges match Zed's inward slice and outward edit clipping.
+/// Explicit normalization preserves inward query clipping and outward edit clipping.
 #[test]
-fn interior_byte_ranges_preserve_valid_utf8() {
+fn normalized_interior_byte_ranges_preserve_valid_utf8() {
     type Tracked = super::BigString<On, On>;
     for text in [
         "a😀bé".to_owned(),
@@ -241,8 +243,10 @@ fn interior_byte_ranges_preserve_valid_utf8() {
                 };
                 let slice_start = ceil(start);
                 let slice_end = floor(end).max(slice_start);
-                let slice = tree.substring(ByteOffset(start)..ByteOffset(end));
-                let edited = tree.replace(ByteOffset(start)..ByteOffset(end), &replacement);
+                let query_range = tree.normalize_query_range(ByteOffset(start)..ByteOffset(end));
+                let edit_range = tree.normalize_edit_range(ByteOffset(start)..ByteOffset(end));
+                let slice = tree.substring(query_range);
+                let edited = tree.replace(edit_range, &replacement);
                 let expected = format!("{}X😀\n{}", &text[..floor(start)], &text[ceil(end)..]);
                 for (result, expected) in [
                     (slice, &text[slice_start..slice_end]),
@@ -372,7 +376,8 @@ fn editing_conveniences_handle_empty_and_self_derived_inputs() {
         &text.delete(ByteOffset(0)..ByteOffset(text.summary().bytes)),
         "",
     );
-    assert_matches(&text.insert(ByteOffset(2), &empty), "ab");
+    let replacement_range = text.normalize_edit_range(ByteOffset(2)..ByteOffset(2));
+    assert_matches(&text.replace(replacement_range, &empty), "ab");
 }
 
 /// Seam repair merges short chunks and redistributes oversized pairs.
@@ -434,6 +439,11 @@ fn asserts_invalid_ranges() {
             .is_err()
         );
     }
+    assert!(std::panic::catch_unwind(|| tree.substring(ByteOffset(2)..ByteOffset(3))).is_err());
+    assert!(
+        std::panic::catch_unwind(|| { tree.replace(ByteOffset(2)..ByteOffset(3), &replacement) })
+            .is_err()
+    );
     assert_matches(&tree, "a😀é");
 }
 

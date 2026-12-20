@@ -48,23 +48,25 @@ impl<M: AttributeMap, L: Counter, T: Counter, P: PropertySet<M, N>, const N: usi
     }
 
     /// Returns a persistent substring with coordinates rebased to zero.
-    /// Panics if the range is reversed or out of bounds.
-    pub fn substring<O: TextOffset>(&self, range: Range<O>) -> AttributedString<M, L, T, P, N> {
+    /// Panics if the range is reversed, out of bounds, or not character-aligned.
+    pub fn substring(&self, range: Range<ByteOffset>) -> AttributedString<M, L, T, P, N> {
         self.current.substring(range)
     }
 
-    /// Returns the complete map and maximal range containing `position`.
+    /// Returns the complete map and maximal range containing the byte `position`.
+    /// Does not normalize the byte position; use [`crate::BigString::normalize_point`] when needed.
     /// Panics if the position is at or beyond the end.
-    pub fn attributes_at<O: TextOffset>(&self, position: O) -> (&M, Range<ByteOffset>) {
+    pub fn attributes_at(&self, position: ByteOffset) -> (&M, Range<ByteOffset>) {
         self.current.attributes_at(position)
     }
 
-    /// Returns the value and maximal equal-value range containing `position`.
+    /// Returns the value and maximal equal-value range containing the byte `position`.
+    /// Does not normalize the byte position; use [`crate::BigString::normalize_point`] when needed.
     /// Panics if the position is at or beyond the end.
-    pub fn attribute_at<'a, O: TextOffset>(
+    pub fn attribute_at<'a>(
         &'a self,
         key: &M::Key,
-        position: O,
+        position: ByteOffset,
     ) -> (Option<&'a M::Value>, Range<ByteOffset>)
     where
         M::Value: PartialEq,
@@ -72,11 +74,12 @@ impl<M: AttributeMap, L: Counter, T: Counter, P: PropertySet<M, N>, const N: usi
         self.current.attribute_at(key, position)
     }
 
-    /// Iterates over canonical complete-map runs, clipped to the normalized range.
+    /// Iterates over canonical complete-map runs overlapping the exact byte range.
+    /// Does not normalize the range; use [`crate::BigString::normalize_query_range`] when needed.
     /// Panics if the range is reversed or out of bounds.
-    pub fn runs<O: TextOffset>(
+    pub fn runs(
         &self,
-        range: Range<O>,
+        range: Range<ByteOffset>,
     ) -> impl Iterator<Item = (Range<ByteOffset>, &M)> + '_ {
         self.current.runs(range)
     }

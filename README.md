@@ -19,24 +19,39 @@ assert_eq!(text.len_bytes(), 6);
 assert_eq!(edited.chunks().flatten().copied().collect::<Vec<_>>(), b"hello!\n");
 ```
 
-Construction accepts valid UTF-8 text only. Byte ranges inside a character
-are clipped inward for substrings and outward for edits, like Zed Rope. An
-empty edit range inside a character therefore replaces or deletes the entire
-character. Clipped endpoints are logged at error level through `log`.
-Cross-unit conversions floor interior positions to the start of
-the character (including UTF-16 surrogate-pair interiors), while conversions
-within the same unit retain the exact position. Ranges must be ordered and in
-bounds; invalid ranges and length overflow panic.
+Construction accepts valid UTF-8 text only. Range-taking text APIs use
+`ByteOffset`; they do not silently clip ranges. Slicing and text replacement
+require character-aligned endpoints and panic otherwise. Use
+`normalize_query_range`, `normalize_edit_range`, or `normalize_point` on a
+`BigString` to convert typed offsets and explicitly clip to character
+boundaries. Query ranges clip inward, edit ranges clip outward, and points
+floor to the containing character's start; clipped byte endpoints are logged
+at error level through `log`.
+
+Byte and attribute-map queries/edits use exact byte offsets. Attribute ranges
+may therefore split a UTF-8 character; use `normalize_edit_range` when
+character-aligned attribute ranges are desired. Cross-unit conversions floor
+interior positions to the character start (including UTF-16 surrogate-pair
+interiors), while same-unit conversions retain the exact position. Ranges
+must be ordered and in bounds; invalid ranges and length overflow panic.
 
 Byte access, character-boundary checks, range iterators, and prefix/suffix
-matching are available without tracking. Text range queries clip and log
-interior byte endpoints inward; byte iterators preserve exact byte ranges.
+matching are available without tracking. Text range iterators require
+character-aligned byte ranges; byte iterators preserve exact byte ranges.
 With newline tracking, newline occurrences can be selected by index. Lines
 end before U+000A, and a trailing newline creates an empty final line. Tab
 occurrence selection requires tab tracking.
 
 Newline and tab query methods remain available only when their corresponding
 policy is `On`.
+
+## Attributed strings
+
+Immutable and mutable attributed-string queries and edits accept
+`ByteOffset`/`Range<ByteOffset>` directly. Point queries and attribute-run
+operations use exact byte coordinates. Substrings and text replacements
+require character-aligned ranges; call the `BigString` normalization helpers
+through `value.text()` when input coordinates may need conversion or clipping.
 
 Grapheme boundary queries require an in-bounds UTF-8 character boundary;
 this precondition is not fully checked. They use extended

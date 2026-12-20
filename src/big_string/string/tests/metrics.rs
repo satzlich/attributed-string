@@ -124,13 +124,15 @@ fn counts_and_ranges_match_flat_text() {
 #[test]
 fn single_metric_policies_preserve_counts_after_edits() {
     let lines = Lines::from_text("a\r\n😀");
-    let inserted = lines.insert(Utf32Offset(1), &Lines::from_text("\n\t"));
+    let insertion = lines.normalize_point(Utf32Offset(1));
+    let inserted = lines.insert(insertion, &Lines::from_text("\n\t"));
     assert_eq!(lines.newline_count(), 1);
     assert_eq!(inserted.newline_count(), 2);
     assert_eq!(inserted.newline_count_in(Utf32Offset(1)..Utf32Offset(5)), 2);
 
     let tabs = Tabs::from_text("a\t😀\t");
-    let edited = tabs.delete(Utf16Offset(1)..Utf16Offset(2));
+    let edit_range = tabs.normalize_edit_range(Utf16Offset(1)..Utf16Offset(2));
+    let edited = tabs.delete(edit_range);
     assert_eq!(tabs.tab_count(), 2);
     assert_eq!(edited.tab_count(), 1);
     assert_eq!(edited.tab_count_in(ByteOffset(1)..ByteOffset(6)), 1);

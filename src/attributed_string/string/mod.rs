@@ -12,7 +12,7 @@ mod query;
 #[cfg(test)]
 mod tests;
 
-/// Persistent text paired with complete attribute maps over scalar-aligned runs.
+/// Persistent text paired with complete attribute maps over byte-ranged runs.
 pub struct AttributedString<
     M: AttributeMap,
     L: Counter = Off,

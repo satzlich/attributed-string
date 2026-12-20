@@ -82,6 +82,7 @@ fn substring_keeps_text_and_run_byte_lengths_in_sync() {
         (ByteOffset(2)..ByteOffset(6), "b"),
         (ByteOffset(2)..ByteOffset(3), ""),
     ] {
+        let range = value.text.normalize_query_range(range);
         let substring = value.substring(range);
         assert_eq!(text(&substring), expected_text);
         assert_eq!(substring.text.len_bytes(), substring.runs.len_bytes());
@@ -90,7 +91,7 @@ fn substring_keeps_text_and_run_byte_lengths_in_sync() {
 }
 
 #[test]
-fn attributes_queries_normalize_and_coalesce_across_canonical_runs() {
+fn attributes_queries_use_byte_offsets_and_coalesce_across_canonical_runs() {
     let value = attributed_fixture();
 
     let (attributes, range) = value.attributes_at(ByteOffset(2));
@@ -101,7 +102,8 @@ fn attributes_queries_normalize_and_coalesce_across_canonical_runs() {
     assert_eq!(link, Some(&7));
     assert_eq!(link_range, ByteOffset(0)..ByteOffset(5));
 
-    let (missing, missing_range) = value.attribute_at(&"missing", Utf16Offset(2));
+    let position = value.text.normalize_point(Utf16Offset(2));
+    let (missing, missing_range) = value.attribute_at(&"missing", position);
     assert_eq!(missing, None);
     assert_eq!(missing_range, ByteOffset(0)..ByteOffset(6));
 
@@ -112,15 +114,18 @@ fn attributes_queries_normalize_and_coalesce_across_canonical_runs() {
     assert_eq!(runs[1].0, ByteOffset(5)..ByteOffset(6));
     assert_eq!(runs[1].1, &map(&[("font", 20)]));
 
-    let clipped: Vec<_> = value.runs(ByteOffset(2)..ByteOffset(6)).collect();
-    assert_eq!(clipped.len(), 1);
-    assert_eq!(clipped[0].0, ByteOffset(5)..ByteOffset(6));
-
-    assert!(value.runs(ByteOffset(2)..ByteOffset(3)).next().is_none());
+    let runs: Vec<_> = value.runs(ByteOffset(2)..ByteOffset(6)).collect();
+    assert_eq!(runs.len(), 2);
+    assert_eq!(runs[0].0, ByteOffset(2)..ByteOffset(5));
+    assert_eq!(runs[1].0, ByteOffset(5)..ByteOffset(6));
+    assert_eq!(
+        value.runs(ByteOffset(2)..ByteOffset(3)).next().unwrap().0,
+        ByteOffset(2)..ByteOffset(3)
+    );
 }
 
 #[test]
-fn attribute_queries_reject_invalid_points_and_run_ranges() {
+fn attribute_queries_reject_out_of_bounds_points_and_run_ranges() {
     let value = attributed_fixture();
     assert!(std::panic::catch_unwind(|| value.attributes_at(ByteOffset(6))).is_err());
     assert!(std::panic::catch_unwind(|| value.attribute_at(&"font", ByteOffset(6))).is_err());
@@ -133,7 +138,7 @@ fn attribute_queries_reject_invalid_points_and_run_ranges() {
 }
 
 #[test]
-fn mutable_attribute_edits_preserve_paired_tree_invariants() {
+fn mutable_attribute_edits_use_exact_byte_ranges_and_preserve_tree_invariants() {
     let mut value = MutableAttributedString::<TestMap>::new("a😀b", TestMap::new());
     value.add_attribute(ByteOffset(2)..ByteOffset(3), "mark", 1);
     value.add_attributes(ByteOffset(0)..ByteOffset(1), &map(&[("font", 3)]));
@@ -142,6 +147,11 @@ fn mutable_attribute_edits_preserve_paired_tree_invariants() {
 
     let snapshot = value.to_immutable();
     assert_eq!(snapshot.text.len_bytes(), snapshot.runs.len_bytes());
+    assert_eq!(snapshot.attributes_at(ByteOffset(1)).0.get(&"mark"), None);
+    assert_eq!(
+        snapshot.attributes_at(ByteOffset(2)).0.get(&"mark"),
+        Some(&1)
+    );
     let runs: Vec<_> = snapshot.runs(ByteOffset(0)..ByteOffset(6)).collect();
     assert_eq!(
         runs.iter()
@@ -149,9 +159,19 @@ fn mutable_attribute_edits_preserve_paired_tree_invariants() {
             .collect::<Vec<_>>(),
         [
             ByteOffset(0)..ByteOffset(1),
-            ByteOffset(1)..ByteOffset(5),
+            ByteOffset(1)..ByteOffset(2),
+            ByteOffset(2)..ByteOffset(3),
+            ByteOffset(3)..ByteOffset(5),
             ByteOffset(5)..ByteOffset(6),
         ]
+    );
+}
+
+#[test]
+fn text_substrings_require_character_aligned_byte_ranges() {
+    let value = AttributedString::<TestMap>::new("a😀b", TestMap::new());
+    assert!(
+        std::panic::catch_unwind(|| { value.substring(ByteOffset(2)..ByteOffset(3)) }).is_err()
     );
 }
 

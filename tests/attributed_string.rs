@@ -97,7 +97,10 @@ fn immutable_attributed_string_constructs_and_slices_paired_text() {
     assert_eq!(emoji.len_utf16(), 2);
     assert_eq!(emoji.len_chars(), 1);
 
-    let empty = value.substring(ByteOffset(2)..ByteOffset(3));
+    let query_range = value
+        .text()
+        .normalize_query_range(ByteOffset(2)..ByteOffset(3));
+    let empty = value.substring(query_range);
     assert!(empty.is_empty());
     assert_eq!(empty.len_bytes(), 0);
     assert_eq!(value.len_bytes(), 6);
@@ -163,7 +166,8 @@ fn immutable_attributed_string_exposes_borrowed_attribute_reads() {
     assert_eq!(map.get(&"font"), Some(&3));
     assert_eq!(range, ByteOffset(0)..ByteOffset(6));
 
-    let (font, font_range) = value.attribute_at(&"font", Utf16Offset(2));
+    let position = value.text().normalize_point(Utf16Offset(2));
+    let (font, font_range) = value.attribute_at(&"font", position);
     assert_eq!(font, Some(&3));
     assert_eq!(font_range, ByteOffset(0)..ByteOffset(6));
 
@@ -175,7 +179,10 @@ fn immutable_attributed_string_exposes_borrowed_attribute_reads() {
     assert_eq!(all_runs.len(), 1);
     assert_eq!(all_runs[0].0, ByteOffset(0)..ByteOffset(6));
     assert_eq!(all_runs[0].1.get(&"font"), Some(&3));
-    assert!(value.runs(ByteOffset(2)..ByteOffset(3)).next().is_none());
+    assert_eq!(
+        value.runs(ByteOffset(2)..ByteOffset(3)).next().unwrap().0,
+        ByteOffset(2)..ByteOffset(3)
+    );
 
     assert!(std::panic::catch_unwind(|| value.attributes_at(ByteOffset(6))).is_err());
     assert!(std::panic::catch_unwind(|| value.attribute_at(&"font", ByteOffset(6))).is_err());
@@ -224,7 +231,10 @@ fn property_queries_forward_to_tracked_runs() {
     );
     assert!(snapshot.property_run_at::<HasFont>(ByteOffset(0)).is_none());
 
-    let emoji = snapshot.substring(Utf16Offset(1)..Utf16Offset(3));
+    let range = snapshot
+        .text()
+        .normalize_query_range(Utf16Offset(1)..Utf16Offset(3));
+    let emoji = snapshot.substring(range);
     assert_eq!(emoji.property_run_count::<HasFont>(), 1);
     assert_eq!(
         emoji
@@ -273,7 +283,7 @@ fn mutable_attributed_string_forwards_reads_and_preserves_snapshots() {
     edited.add_attribute(ByteOffset(1)..ByteOffset(5), "font", 9);
     let (link, link_range) = edited.attribute_at(&"link", ByteOffset(2));
     assert_eq!(link, Some(&7));
-    assert_eq!(link_range, ByteOffset(1)..ByteOffset(5));
+    assert_eq!(link_range, ByteOffset(2)..ByteOffset(3));
 
     edited.remove_attribute(ByteOffset(1)..ByteOffset(5), &"link");
     let (removed, _) = edited.attribute_at(&"link", ByteOffset(2));
@@ -300,7 +310,7 @@ fn mutable_attributed_string_forwards_reads_and_preserves_snapshots() {
 }
 
 #[test]
-fn mutable_attribute_edits_expand_interior_ranges_and_reject_invalid_ranges() {
+fn mutable_attribute_edits_use_exact_byte_ranges_and_reject_invalid_ranges() {
     let empty = MutableAttributedString::<Map>::new("", Map::new());
     assert!(empty.is_empty());
     assert!(empty.runs(ByteOffset(0)..ByteOffset(0)).next().is_none());
@@ -311,11 +321,15 @@ fn mutable_attribute_edits_expand_interior_ranges_and_reject_invalid_ranges() {
 
     assert_eq!(
         edited.attributes_at(ByteOffset(1)).1,
-        ByteOffset(1)..ByteOffset(5)
+        ByteOffset(0)..ByteOffset(2)
+    );
+    assert_eq!(
+        edited.attributes_at(ByteOffset(2)).0.get(&"marked"),
+        Some(&1)
     );
     assert_eq!(
         edited.attributes_at(ByteOffset(5)).1,
-        ByteOffset(5)..ByteOffset(6)
+        ByteOffset(3)..ByteOffset(6)
     );
 
     let before_failure = edited.to_immutable();
@@ -333,7 +347,7 @@ fn mutable_attribute_edits_expand_interior_ranges_and_reject_invalid_ranges() {
         before_failure.runs(ByteOffset(0)..ByteOffset(6)).count()
     );
     assert_eq!(
-        edited.attributes_at(ByteOffset(1)).0.get(&"marked"),
+        edited.attributes_at(ByteOffset(2)).0.get(&"marked"),
         Some(&1)
     );
 
@@ -354,7 +368,10 @@ fn replace_text_inherits_effective_range_attributes_and_keeps_old_snapshots() {
     edited.set_attributes(ByteOffset(6)..ByteOffset(8), map(&[("color", 3)]));
     let original = edited.to_immutable();
 
-    edited.replace_text(ByteOffset(3)..ByteOffset(4), "X");
+    let range = edited
+        .text()
+        .normalize_edit_range(ByteOffset(3)..ByteOffset(4));
+    edited.replace_text(range, "X");
     let replaced = edited.to_immutable();
     assert_eq!(text(&replaced), "abXcd");
     assert_eq!(
@@ -367,7 +384,10 @@ fn replace_text_inherits_effective_range_attributes_and_keeps_old_snapshots() {
     );
     assert_eq!(text(&original), "ab😀cd");
 
-    edited.replace_text(ByteOffset(1)..ByteOffset(4), "Q");
+    let range = edited
+        .text()
+        .normalize_edit_range(ByteOffset(1)..ByteOffset(4));
+    edited.replace_text(range, "Q");
     assert_eq!(text(&edited.to_immutable()), "aQd");
     assert_eq!(
         edited.attributes_at(ByteOffset(1)).0.get(&"color"),
@@ -426,13 +446,16 @@ fn replace_text_insertion_inherits_the_adjacent_map() {
 }
 
 #[test]
-fn replace_text_normalizes_utf16_surrogate_insertions_and_coalesces_seams() {
+fn replace_text_uses_explicit_utf16_normalization_and_coalesces_seams() {
     let mut source = MutableAttributedString::<Map>::new("a😀b", Map::new());
     source.set_attributes(ByteOffset(0)..ByteOffset(1), map(&[("color", 1)]));
     source.set_attributes(ByteOffset(1)..ByteOffset(5), map(&[("color", 2)]));
     source.set_attributes(ByteOffset(5)..ByteOffset(6), map(&[("color", 3)]));
 
-    source.replace_text(Utf16Offset(2)..Utf16Offset(2), "!");
+    let range = source
+        .text()
+        .normalize_edit_range(Utf16Offset(2)..Utf16Offset(2));
+    source.replace_text(range, "!");
     assert_eq!(text(&source.to_immutable()), "a!😀b");
     assert_eq!(
         source.attributes_at(ByteOffset(1)).0.get(&"color"),
@@ -498,7 +521,7 @@ fn attributed_replacement_splices_maps_and_preserves_snapshots() {
 }
 
 #[test]
-fn attributed_replacement_clips_ranges_and_coalesces_both_seams() {
+fn attributed_replacement_uses_explicit_normalization_and_coalesces_both_seams() {
     let shared_map = map(&[("font", 3)]);
     let mut seam = MutableAttributedString::<Map>::new("abcd", shared_map.clone());
     let insertion = AttributedString::<Map>::new("XY", shared_map.clone());
@@ -512,7 +535,10 @@ fn attributed_replacement_clips_ranges_and_coalesces_both_seams() {
 
     let mut clipped = MutableAttributedString::<Map>::new("a😀b", Map::new());
     let replacement = AttributedString::<Map>::new("X", map(&[("font", 9)]));
-    clipped.replace_attributed(ByteOffset(2)..ByteOffset(3), &replacement);
+    let range = clipped
+        .text()
+        .normalize_edit_range(ByteOffset(2)..ByteOffset(3));
+    clipped.replace_attributed(range, &replacement);
     assert_eq!(text(&clipped.to_immutable()), "aXb");
     assert_eq!(
         clipped.attributes_at(ByteOffset(1)).0.get(&"font"),
