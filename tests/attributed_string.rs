@@ -142,6 +142,15 @@ fn immutable_attributed_string_retains_metric_and_property_configuration() {
     let converted = mutable.to_immutable();
     assert_eq!(converted.text().newline_count(), 1);
     assert_eq!(converted.text().tab_count(), 1);
+
+    let mut metrics =
+        MutableAttributedString::<Map, On, On, (HasFont,), 1>::new("x", map(&[("font", 3)]));
+    let before_edit = metrics.to_immutable();
+    metrics.replace_text(ByteOffset(1)..ByteOffset(1), "\n\t");
+    assert_eq!(metrics.text().newline_count(), 1);
+    assert_eq!(metrics.text().tab_count(), 1);
+    assert_eq!(before_edit.text().newline_count(), 0);
+    assert_eq!(before_edit.text().tab_count(), 0);
 }
 
 #[test]
@@ -269,4 +278,129 @@ fn mutable_attribute_edits_expand_interior_ranges_and_reject_invalid_ranges() {
         edited.attributes_at(ByteOffset(1)).0.get(&"marked"),
         Some(&1)
     );
+
+    assert!(
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            edited.replace_text(ByteOffset(0)..ByteOffset(7), "replacement")
+        }))
+        .is_err()
+    );
+    assert_eq!(text(&edited.to_immutable()), "a😀b");
+}
+
+#[test]
+fn replace_text_inherits_effective_range_attributes_and_keeps_old_snapshots() {
+    let mut edited = MutableAttributedString::<Map>::new("ab😀cd", Map::new());
+    edited.set_attributes(ByteOffset(0)..ByteOffset(2), map(&[("color", 1)]));
+    edited.set_attributes(ByteOffset(2)..ByteOffset(6), map(&[("color", 2)]));
+    edited.set_attributes(ByteOffset(6)..ByteOffset(8), map(&[("color", 3)]));
+    let original = edited.to_immutable();
+
+    edited.replace_text(ByteOffset(3)..ByteOffset(4), "X");
+    let replaced = edited.to_immutable();
+    assert_eq!(text(&replaced), "abXcd");
+    assert_eq!(
+        replaced.attributes_at(ByteOffset(2)).0.get(&"color"),
+        Some(&2)
+    );
+    assert_eq!(
+        replaced.attributes_at(ByteOffset(2)).1,
+        ByteOffset(2)..ByteOffset(3)
+    );
+    assert_eq!(text(&original), "ab😀cd");
+
+    edited.replace_text(ByteOffset(1)..ByteOffset(4), "Q");
+    assert_eq!(text(&edited.to_immutable()), "aQd");
+    assert_eq!(
+        edited.attributes_at(ByteOffset(1)).0.get(&"color"),
+        Some(&1)
+    );
+    assert_eq!(
+        edited.attributes_at(ByteOffset(2)).0.get(&"color"),
+        Some(&3)
+    );
+    assert_eq!(text(&replaced), "abXcd");
+}
+
+#[test]
+fn replace_text_insertion_inherits_the_adjacent_map() {
+    let mut source = MutableAttributedString::<Map>::new("ab", Map::new());
+    source.set_attributes(ByteOffset(0)..ByteOffset(1), map(&[("color", 1)]));
+    source.set_attributes(ByteOffset(1)..ByteOffset(2), map(&[("color", 2)]));
+    let source = source.to_immutable();
+
+    let mut empty_replacement = source.to_mutable();
+    empty_replacement.replace_text(ByteOffset(1)..ByteOffset(1), "");
+    assert_eq!(text(&empty_replacement.to_immutable()), "ab");
+
+    let mut at_start = source.to_mutable();
+    at_start.replace_text(ByteOffset(0)..ByteOffset(0), "^");
+    assert_eq!(text(&at_start.to_immutable()), "^ab");
+    assert_eq!(
+        at_start.attributes_at(ByteOffset(0)).0.get(&"color"),
+        Some(&1)
+    );
+
+    let mut between_runs = source.to_mutable();
+    between_runs.replace_text(ByteOffset(1)..ByteOffset(1), "!");
+    assert_eq!(text(&between_runs.to_immutable()), "a!b");
+    assert_eq!(
+        between_runs.attributes_at(ByteOffset(1)).0.get(&"color"),
+        Some(&1)
+    );
+    assert_eq!(
+        between_runs.attributes_at(ByteOffset(2)).0.get(&"color"),
+        Some(&2)
+    );
+
+    let mut at_end = source.to_mutable();
+    at_end.replace_text(ByteOffset(2)..ByteOffset(2), "$");
+    assert_eq!(text(&at_end.to_immutable()), "ab$");
+    assert_eq!(
+        at_end.attributes_at(ByteOffset(2)).0.get(&"color"),
+        Some(&2)
+    );
+
+    let mut empty = MutableAttributedString::<Map>::new("", Map::new());
+    empty.replace_text(ByteOffset(0)..ByteOffset(0), "new");
+    assert_eq!(text(&empty.to_immutable()), "new");
+    assert!(empty.attributes_at(ByteOffset(0)).0.iter().next().is_none());
+}
+
+#[test]
+fn replace_text_normalizes_utf16_surrogate_insertions_and_coalesces_seams() {
+    let mut source = MutableAttributedString::<Map>::new("a😀b", Map::new());
+    source.set_attributes(ByteOffset(0)..ByteOffset(1), map(&[("color", 1)]));
+    source.set_attributes(ByteOffset(1)..ByteOffset(5), map(&[("color", 2)]));
+    source.set_attributes(ByteOffset(5)..ByteOffset(6), map(&[("color", 3)]));
+
+    source.replace_text(Utf16Offset(2)..Utf16Offset(2), "!");
+    assert_eq!(text(&source.to_immutable()), "a!😀b");
+    assert_eq!(
+        source.attributes_at(ByteOffset(1)).0.get(&"color"),
+        Some(&1)
+    );
+    assert_eq!(
+        source.attributes_at(ByteOffset(2)).0.get(&"color"),
+        Some(&2)
+    );
+
+    let mut seam = MutableAttributedString::<Map>::new("abc", Map::new());
+    seam.set_attributes(ByteOffset(0)..ByteOffset(1), map(&[("color", 1)]));
+    seam.set_attributes(ByteOffset(1)..ByteOffset(2), map(&[("color", 2)]));
+    seam.set_attributes(ByteOffset(2)..ByteOffset(3), map(&[("color", 1)]));
+    seam.replace_text(ByteOffset(1)..ByteOffset(2), "");
+    let snapshot = seam.to_immutable();
+    assert_eq!(text(&snapshot), "ac");
+    assert_eq!(
+        snapshot
+            .runs(ByteOffset(0)..ByteOffset(2))
+            .map(|(range, _)| range)
+            .collect::<Vec<_>>(),
+        [ByteOffset(0)..ByteOffset(2)]
+    );
+
+    seam.replace_text(ByteOffset(0)..ByteOffset(2), "");
+    assert!(seam.is_empty());
+    assert!(seam.runs(ByteOffset(0)..ByteOffset(0)).next().is_none());
 }
