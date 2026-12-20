@@ -1,7 +1,8 @@
 # attributed-string
 
-An attributed string library for Rust, currently in development. Its API may
-change before a stable release.
+An attributed string library for Rust, currently in development. Releases within
+0.1.x maintain backward compatibility; breaking changes require a new minor
+version.
 
 ## BigString
 
@@ -19,6 +20,9 @@ assert_eq!(edited.byte_offset_of_newline(0), ByteOffset(6));
 assert_eq!(text.len_bytes(), 6);
 assert_eq!(edited.chunks().flatten().copied().collect::<Vec<_>>(), b"hello!\n");
 ```
+
+The underlying metric and offset bounds are crate-private and cannot be named
+in downstream generic code; use the provided policy and offset types.
 
 Construction accepts valid UTF-8 text only. Text slicing and edit ranges use
 `ByteOffset` and are not silently clipped. Slicing and text replacement require
@@ -126,13 +130,32 @@ operations use exact byte coordinates. Substrings and text replacements
 require character-aligned ranges; call the `BigString` normalization helpers
 through `value.text()` when input coordinates may need conversion or clipping.
 
-Grapheme boundary queries require an in-bounds UTF-8 character boundary;
-this precondition is not fully checked. They use extended
-grapheme clusters from `unicode-segmentation` 1.13.3.
+Grapheme boundary queries require an in-bounds UTF-8 character boundary; this
+precondition is not fully checked. Callers can check or normalize uncertain
+byte offsets explicitly:
+
+```rust
+use attributed_string::{BigString, ByteOffset, Off};
+
+let text = BigString::<Off, Off>::from_text("a😀b");
+let offset = ByteOffset(2);
+assert!(!text.is_char_boundary(offset));
+let boundary = text.floor_char_boundary(offset);
+assert_eq!(boundary, ByteOffset(1));
+assert!(text.is_grapheme_boundary(boundary.0));
+```
+
+`is_char_boundary`, `floor_char_boundary`, and `ceil_char_boundary` accept the
+end position and panic beyond it. These methods find character boundaries, not
+necessarily grapheme boundaries.
+
+Grapheme queries use extended grapheme clusters from `unicode-segmentation`
+1.13.3 or a compatible 1.x release. Results can change when the resolved
+dependency's Unicode data changes.
 
 ## Development
 
-The initial baseline uses Rust 1.90.0 (edition 2024). Run:
+The minimum supported Rust version is 1.90.0 (edition 2024). Run:
 
 ```sh
 cargo +1.90 check

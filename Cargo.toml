@@ -11,7 +11,7 @@ include = ["/Cargo.toml", "/Cargo.lock", "/LICENSE", "/README.md", "/src/**", "/
 arrayvec = "0.7"
 gpui_sum_tree = "0.3.0"
 log = "0.4"
-unicode-segmentation = "=1.13.3"
+unicode-segmentation = "1.13.3"
 
 [dev-dependencies]
 smol_str = "0.3.7"
