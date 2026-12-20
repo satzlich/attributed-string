@@ -6,6 +6,7 @@ use crate::{
 };
 
 mod coordinates;
+mod property;
 mod query;
 
 #[cfg(test)]

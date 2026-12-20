@@ -53,13 +53,6 @@ impl<'a, M: AttributeMap, Prop: Property<M>, const N: usize>
     }
 }
 
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "used by attributed-string wrappers in a later step"
-    )
-)]
 impl<M: AttributeMap, P: PropertySet<M, N>, const N: usize> AttributeRuns<M, P, N> {
     /// Returns the map and maximal complete-map range containing `position`.
     /// Panics if the position is at or beyond the end.

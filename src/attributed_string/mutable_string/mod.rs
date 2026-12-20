@@ -4,6 +4,7 @@ use super::string::AttributedString;
 use crate::{AttributeMap, NoProperties, Off, PropertySet, big_string::metrics::Counter};
 
 mod edit;
+mod property;
 mod query;
 
 /// A mutable handle that publishes persistent attributed-string snapshots.

@@ -182,6 +182,64 @@ fn immutable_attributed_string_exposes_borrowed_attribute_reads() {
 }
 
 #[test]
+fn property_queries_forward_to_tracked_runs() {
+    type Configured = AttributedString<Map, On, On, (HasFont,), 1>;
+
+    let mut value = MutableAttributedString::<Map, On, On, (HasFont,), 1>::new("a😀b", Map::new());
+    value.set_attributes(ByteOffset(1)..ByteOffset(5), map(&[("font", 10)]));
+    value.set_attributes(ByteOffset(5)..ByteOffset(6), map(&[("font", 1)]));
+
+    let snapshot: Configured = value.to_immutable();
+    assert_eq!(value.property_run_count::<HasFont>(), 2);
+    assert_eq!(
+        value.property_run_count_in::<HasFont>(ByteOffset(5)..ByteOffset(6)),
+        1
+    );
+    assert_eq!(
+        value.property_run_at::<HasFont>(ByteOffset(5)),
+        Some((&map(&[("font", 1)]), ByteOffset(5)..ByteOffset(6)))
+    );
+    assert_eq!(
+        value
+            .property_runs::<HasFont>(ByteOffset(0)..ByteOffset(6))
+            .map(|(range, _)| range)
+            .collect::<Vec<_>>(),
+        [ByteOffset(1)..ByteOffset(5), ByteOffset(5)..ByteOffset(6)]
+    );
+    assert_eq!(snapshot.property_run_count::<HasFont>(), 2);
+    assert_eq!(
+        snapshot.property_run_count_in::<HasFont>(ByteOffset(1)..ByteOffset(5)),
+        1
+    );
+    assert_eq!(
+        snapshot
+            .property_runs::<HasFont>(ByteOffset(1)..ByteOffset(5))
+            .map(|(range, _)| range)
+            .collect::<Vec<_>>(),
+        [ByteOffset(1)..ByteOffset(5)]
+    );
+    assert_eq!(
+        snapshot.property_run_at::<HasFont>(ByteOffset(2)),
+        Some((&map(&[("font", 10)]), ByteOffset(1)..ByteOffset(5)))
+    );
+    assert!(snapshot.property_run_at::<HasFont>(ByteOffset(0)).is_none());
+
+    let emoji = snapshot.substring(Utf16Offset(1)..Utf16Offset(3));
+    assert_eq!(emoji.property_run_count::<HasFont>(), 1);
+    assert_eq!(
+        emoji
+            .property_runs::<HasFont>(ByteOffset(0)..ByteOffset(4))
+            .map(|(range, _)| range)
+            .collect::<Vec<_>>(),
+        [ByteOffset(0)..ByteOffset(4)]
+    );
+
+    value.set_attributes(ByteOffset(1)..ByteOffset(5), map(&[("font", 1)]));
+    assert_eq!(value.property_run_count::<HasFont>(), 1);
+    assert_eq!(snapshot.property_run_count::<HasFont>(), 2);
+}
+
+#[test]
 fn mutable_attributed_string_forwards_reads_and_preserves_snapshots() {
     let source = AttributedString::<Map>::new("a😀b", map(&[("font", 1)]));
     let mut edited = source.to_mutable();
