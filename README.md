@@ -54,6 +54,16 @@ cargo +1.90 test
 For the optional Zed Rope comparison, see the
 [benchmark harness](benchmarks/rope-comparison/README.md).
 
+To measure internal `AttributeRuns` operations separately, run:
+
+```sh
+cargo +1.90 test --release attribute_runs_performance -- --ignored --nocapture
+```
+
+The output reports seven samples and their median in nanoseconds per operation
+for fragmented runs with no, sparse, and dense property matches. The fixture
+uses small `BTreeMap` attribute maps; results are workload- and machine-specific.
+
 Generate documentation for this crate, including private items, with
 `./scripts/generate-doc.sh`. The output is in `target/doc/attributed_string/`.
 

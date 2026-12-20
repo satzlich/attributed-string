@@ -9,6 +9,7 @@ use super::{AttributeMap, AttributeRuns, NoProperties, Property, Run};
 use crate::attribute_runs::summary::RunSummary;
 
 mod edit;
+mod performance;
 mod query;
 
 #[derive(Clone, Debug, Default, PartialEq)]
