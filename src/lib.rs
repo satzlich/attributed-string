@@ -8,6 +8,3 @@ pub use big_string::coordinates::{
 };
 pub use big_string::metrics::Counter;
 pub use big_string::metrics::{Off, On};
-
-#[cfg(test)]
-mod tests;
