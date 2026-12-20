@@ -82,15 +82,14 @@ uses small `BTreeMap` attribute maps; results are workload- and machine-specific
 Generate documentation for this crate, including private items, with
 `./scripts/generate-doc.sh`. The output is in `target/doc/attributed_string/`.
 
-The crate is licensed under Apache-2.0. The BigString design references
-`textkit-rs` revision `b7831616de52a0f56eccdde4146173c211f73b4d` for
-behavioral study; its implementation has not been copied. Source rights and
-any required attribution must be resolved before adapting code from it.
+The crate is licensed under Apache-2.0. The BigString design was informed by
+studying a private attributed-string implementation; no source from it was
+copied or adapted. Its 128-byte inline chunks and Unicode bitmaps follow that
+implementation's storage design.
+
 The internal text tree uses `gpui_sum_tree` 0.3.0 (Apache-2.0). Its
 published manifest does not declare an MSRV; this crate's locked dependency
 set is checked with Rust 1.90.
-Its 128-byte inline chunks and Unicode bitmaps follow the reference's storage
-design; the implementation is independent.
 
 The current `gpui_sum_tree` cursor and iterator have a fixed 16-level stack.
 Extremely deep trees created by repeated self-concatenation can exceed it and
