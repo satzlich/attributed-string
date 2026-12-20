@@ -1,11 +1,13 @@
 //! Persistent attribute-run storage.
 
-use std::{num::NonZeroUsize, sync::Arc};
+use std::{num::NonZeroUsize, ops::Range, sync::Arc};
 
 use sum_tree::SumTree;
 
 use super::{AttributeMap, run::Run};
+use crate::ByteOffset;
 
+mod edit;
 mod query;
 
 #[cfg(test)]
@@ -59,5 +61,11 @@ impl<M: AttributeMap> AttributeRuns<M> {
     /// Returns whether the sequence has no runs.
     pub(crate) fn is_empty(&self) -> bool {
         self.len_bytes() == 0
+    }
+
+    /// Validates that a byte range is ordered and within this snapshot.
+    fn assert_valid_range(&self, range: &Range<ByteOffset>) {
+        assert!(range.start <= range.end, "range start exceeds range end");
+        assert!(range.end.0 <= self.len_bytes(), "byte range out of bounds");
     }
 }

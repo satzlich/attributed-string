@@ -71,8 +71,7 @@ impl<M: AttributeMap> AttributeRuns<M> {
         &self,
         mut range: Range<ByteOffset>,
     ) -> impl Iterator<Item = (Range<ByteOffset>, &M)> {
-        assert!(range.start <= range.end, "range start exceeds range end");
-        assert!(range.end.0 <= self.len_bytes(), "byte range out of bounds");
+        self.assert_valid_range(&range);
 
         let mut cursor = self.0.cursor::<ByteOffset>(());
         if range.start < range.end {

@@ -5,6 +5,7 @@ use sum_tree::{ContextLessSummary, SumTree};
 use super::{AttributeMap, AttributeRuns, Run};
 use crate::attribute_runs::summary::RunSummary;
 
+mod edit;
 mod query;
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -39,6 +40,15 @@ fn map_with_id(id: usize) -> TestMap {
     let mut map = TestMap::new();
     map.insert("id", id);
     map
+}
+
+fn fixture(entries: &[(usize, TestMap)]) -> AttributeRuns<TestMap> {
+    assert!(entries.windows(2).all(|pair| pair[0].1 != pair[1].1));
+    let items = entries.iter().map(|(len, attributes)| Run {
+        bytes: NonZeroUsize::new(*len).expect("fixture runs must be nonempty"),
+        attributes: Arc::new(attributes.clone()),
+    });
+    AttributeRuns(SumTree::from_iter(items, ()))
 }
 
 #[test]

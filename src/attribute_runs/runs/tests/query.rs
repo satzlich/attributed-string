@@ -1,4 +1,4 @@
-use super::{Arc, AttributeMap, AttributeRuns, NonZeroUsize, Run, SumTree, TestMap};
+use super::{AttributeMap, AttributeRuns, TestMap, fixture};
 use crate::ByteOffset;
 
 fn map(link: Option<usize>, font: usize) -> TestMap {
@@ -8,15 +8,6 @@ fn map(link: Option<usize>, font: usize) -> TestMap {
         attributes.insert("link", link);
     }
     attributes
-}
-
-fn fixture(entries: &[(usize, TestMap)]) -> AttributeRuns<TestMap> {
-    assert!(entries.windows(2).all(|pair| pair[0].1 != pair[1].1));
-    let items = entries.iter().map(|(len, attributes)| Run {
-        bytes: NonZeroUsize::new(*len).expect("fixture runs must be nonempty"),
-        attributes: Arc::new(attributes.clone()),
-    });
-    AttributeRuns(SumTree::from_iter(items, ()))
 }
 
 fn example() -> Vec<(usize, TestMap)> {
