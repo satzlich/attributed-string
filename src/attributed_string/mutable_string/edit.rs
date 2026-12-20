@@ -78,4 +78,20 @@ impl<M: AttributeMap, L: Counter, T: Counter, P: PropertySet<M, N>, const N: usi
             runs: updated_runs,
         };
     }
+
+    /// Replaces the outward-normalized range with an attributed snapshot.
+    /// Panics if the range is invalid or the resulting byte length overflows.
+    pub fn replace_attributed<O: TextOffset>(
+        &mut self,
+        range: Range<O>,
+        replacement: &AttributedString<M, L, T, P, N>,
+    ) {
+        let range = self.current.text.normalize_edit_range(range);
+        let updated_text = self.current.text.replace(range.clone(), &replacement.text);
+        let updated_runs = self.current.runs.replace(range, &replacement.runs);
+        self.current = AttributedString {
+            text: updated_text,
+            runs: updated_runs,
+        };
+    }
 }

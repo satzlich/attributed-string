@@ -404,3 +404,69 @@ fn replace_text_normalizes_utf16_surrogate_insertions_and_coalesces_seams() {
     assert!(seam.is_empty());
     assert!(seam.runs(ByteOffset(0)..ByteOffset(0)).next().is_none());
 }
+
+#[test]
+fn attributed_replacement_splices_maps_and_preserves_snapshots() {
+    let mut source = MutableAttributedString::<Map>::new("xy", map(&[("font", 1)]));
+    source.set_attributes(ByteOffset(1)..ByteOffset(2), map(&[("link", 7)]));
+    let replacement = source.to_immutable();
+
+    let mut destination = MutableAttributedString::<Map>::new("abcd", map(&[("destination", 9)]));
+    let original = destination.to_immutable();
+    destination.replace_attributed(ByteOffset(1)..ByteOffset(3), &replacement);
+
+    let result = destination.to_immutable();
+    assert_eq!(text(&result), "axyd");
+    assert_eq!(result.attributes_at(ByteOffset(1)).0.get(&"font"), Some(&1));
+    assert_eq!(result.attributes_at(ByteOffset(2)).0.get(&"link"), Some(&7));
+    assert_eq!(
+        result.attributes_at(ByteOffset(0)).0.get(&"destination"),
+        Some(&9)
+    );
+    assert_eq!(
+        result.attributes_at(ByteOffset(3)).0.get(&"destination"),
+        Some(&9)
+    );
+    assert_eq!(text(&original), "abcd");
+    assert_eq!(text(&replacement), "xy");
+
+    let captured = destination.to_immutable();
+    destination.replace_attributed(ByteOffset(0)..ByteOffset(1), &captured);
+    assert_eq!(text(&destination.to_immutable()), "axydxyd");
+
+    let empty = AttributedString::<Map>::new("", Map::new());
+    destination.replace_attributed(ByteOffset(0)..ByteOffset(7), &empty);
+    assert!(destination.is_empty());
+}
+
+#[test]
+fn attributed_replacement_clips_ranges_and_coalesces_both_seams() {
+    let shared_map = map(&[("font", 3)]);
+    let mut seam = MutableAttributedString::<Map>::new("abcd", shared_map.clone());
+    let insertion = AttributedString::<Map>::new("XY", shared_map.clone());
+    seam.replace_attributed(ByteOffset(1)..ByteOffset(3), &insertion);
+
+    let snapshot = seam.to_immutable();
+    assert_eq!(text(&snapshot), "aXYd");
+    let runs: Vec<_> = snapshot.runs(ByteOffset(0)..ByteOffset(4)).collect();
+    assert_eq!(runs.len(), 1);
+    assert_eq!(runs[0].0, ByteOffset(0)..ByteOffset(4));
+
+    let mut clipped = MutableAttributedString::<Map>::new("a😀b", Map::new());
+    let replacement = AttributedString::<Map>::new("X", map(&[("font", 9)]));
+    clipped.replace_attributed(ByteOffset(2)..ByteOffset(3), &replacement);
+    assert_eq!(text(&clipped.to_immutable()), "aXb");
+    assert_eq!(
+        clipped.attributes_at(ByteOffset(1)).0.get(&"font"),
+        Some(&9)
+    );
+
+    let before_failure = clipped.to_immutable();
+    assert!(
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            clipped.replace_attributed(ByteOffset(0)..ByteOffset(5), &replacement)
+        }))
+        .is_err()
+    );
+    assert_eq!(text(&clipped.to_immutable()), text(&before_failure));
+}

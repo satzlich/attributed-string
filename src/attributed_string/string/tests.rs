@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use super::AttributedString;
 use crate::{
-    AttributeMap, BigString, ByteOffset, MutableAttributedString, Utf16Offset,
+    AttributeMap, BigString, ByteOffset, MutableAttributedString, Off, Property, Utf16Offset,
     attribute_runs::runs::AttributeRuns,
 };
 
@@ -31,6 +31,16 @@ impl AttributeMap for TestMap {
 
     fn remove(&mut self, key: &Self::Key) {
         self.0.remove(key);
+    }
+}
+
+struct HasFont;
+
+impl Property<TestMap> for HasFont {
+    const slot: usize = 0;
+
+    fn matches(attributes: &TestMap) -> bool {
+        attributes.get(&"font").is_some()
     }
 }
 
@@ -143,4 +153,24 @@ fn mutable_attribute_edits_preserve_paired_tree_invariants() {
             ByteOffset(5)..ByteOffset(6),
         ]
     );
+}
+
+#[test]
+fn attributed_replacement_retains_the_configured_property_summaries() {
+    type Configured = MutableAttributedString<TestMap, Off, Off, (HasFont,), 1>;
+
+    let mut source = Configured::new("xy", map(&[("font", 3)]));
+    source.set_attributes(ByteOffset(1)..ByteOffset(2), map(&[("link", 7)]));
+    let replacement = source.to_immutable();
+    let mut destination = Configured::new("a", map(&[("link", 9)]));
+
+    destination.replace_attributed(ByteOffset(0)..ByteOffset(1), &replacement);
+    let snapshot = destination.to_immutable();
+    assert_eq!(snapshot.runs.property_run_count::<HasFont>(), 1);
+    assert_eq!(snapshot.text.len_bytes(), snapshot.runs.len_bytes());
+
+    let mut empty = Configured::new("", map(&[("font", 3)]));
+    let empty_source = Configured::new("", TestMap::new()).to_immutable();
+    empty.replace_attributed(ByteOffset(0)..ByteOffset(0), &empty_source);
+    assert_eq!(empty.to_immutable().runs.property_run_count::<HasFont>(), 0);
 }
