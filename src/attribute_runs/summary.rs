@@ -1,11 +1,9 @@
-use sum_tree::ContextLessSummary;
+use sum_tree::{ContextLessSummary, Dimension};
+
+use crate::ByteOffset;
 
 /// Additive counts for a run-tree subtree. Combining summaries panics on overflow.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "used by attribute-run integration in later steps")
-)]
 pub(super) struct RunSummary {
     /// The total length of the subtree in UTF-8 bytes.
     pub(super) bytes: usize,
@@ -31,5 +29,18 @@ impl ContextLessSummary for RunSummary {
             .expect("attribute run count overflows usize");
         self.bytes = bytes;
         self.run_count = run_count;
+    }
+}
+
+impl<'a> Dimension<'a, RunSummary> for ByteOffset {
+    fn zero(_: ()) -> Self {
+        Self(0)
+    }
+
+    fn add_summary(&mut self, summary: &'a RunSummary, _: ()) {
+        self.0 = self
+            .0
+            .checked_add(summary.bytes)
+            .expect("attribute byte offset overflows usize");
     }
 }

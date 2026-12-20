@@ -5,6 +5,8 @@ use sum_tree::{ContextLessSummary, SumTree};
 use super::{AttributeMap, AttributeRuns, Run};
 use crate::attribute_runs::summary::RunSummary;
 
+mod query;
+
 #[derive(Clone, Debug, Default, PartialEq)]
 struct TestMap(BTreeMap<&'static str, usize>);
 

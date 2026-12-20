@@ -6,6 +6,8 @@ use sum_tree::SumTree;
 
 use super::{AttributeMap, run::Run};
 
+mod query;
+
 #[cfg(test)]
 mod tests;
 
