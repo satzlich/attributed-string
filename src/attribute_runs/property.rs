@@ -6,6 +6,8 @@ use super::AttributeMap;
 ///
 /// Implementations use a fixed compile-time slot and receive the complete map.
 /// Equal maps must produce the same result for every matcher.
+/// Query only matchers in the configured property set: slot bounds are checked,
+/// but membership is not.
 #[allow(non_upper_case_globals)]
 pub trait Property<M: AttributeMap> {
     /// The slot used for this property's run count.
@@ -18,6 +20,8 @@ pub trait Property<M: AttributeMap> {
 /// A fixed set of properties that can summarize attribute maps.
 ///
 /// Implementations write each property's result to its compile-time slot.
+/// Each property must use a distinct slot within `N`; slot uniqueness is not
+/// checked.
 pub trait PropertySet<M: AttributeMap, const N: usize> {
     /// Builds the run counts for `attributes`.
     fn counts(attributes: &M) -> [usize; N];

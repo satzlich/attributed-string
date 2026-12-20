@@ -1,6 +1,7 @@
 # attributed-string
 
-An attributed string library for Rust, currently in development.
+An attributed string library for Rust, currently in development. Its API may
+change before a stable release.
 
 ## BigString
 
@@ -19,14 +20,18 @@ assert_eq!(text.len_bytes(), 6);
 assert_eq!(edited.chunks().flatten().copied().collect::<Vec<_>>(), b"hello!\n");
 ```
 
-Construction accepts valid UTF-8 text only. Range-taking text APIs use
-`ByteOffset`; they do not silently clip ranges. Slicing and text replacement
-require character-aligned endpoints and panic otherwise. Use
+Construction accepts valid UTF-8 text only. Text slicing and edit ranges use
+`ByteOffset` and are not silently clipped. Slicing and text replacement require
+character-aligned endpoints and panic otherwise. Use
 `normalize_query_range`, `normalize_edit_range`, or `normalize_point` on a
 `BigString` to convert typed offsets and explicitly clip to character
 boundaries. Query ranges clip inward, edit ranges clip outward, and points
 floor to the containing character's start; clipped byte endpoints are logged
 at error level through `log`.
+
+Range normalization first converts offsets to bytes. In particular, a UTF-16
+offset inside a surrogate pair is floored during conversion before clipping.
+Point normalization requires a position before the end of the text.
 
 Byte and attribute-map queries/edits use exact byte offsets. Attribute ranges
 may therefore split a UTF-8 character; use `normalize_edit_range` when
@@ -47,6 +52,64 @@ policy is `On`.
 
 ## Attributed strings
 
+Attributed strings use a caller-provided `AttributeMap`; no standard-map
+implementation is included. Maps must have stable contents and logical
+equality independent of iteration order, and edits must preserve snapshots.
+This example defines a small map and a tracked property, then edits a mutable
+copy while retaining the original snapshot:
+
+```rust
+use std::collections::BTreeMap;
+use attributed_string::{AttributeMap, AttributedString, ByteOffset, Off, Property};
+
+#[derive(Clone, Default, PartialEq)]
+struct Attributes(BTreeMap<&'static str, usize>);
+
+impl AttributeMap for Attributes {
+    type Key = &'static str;
+    type Value = usize;
+
+    fn new() -> Self { Self::default() }
+    fn get(&self, key: &Self::Key) -> Option<&Self::Value> { self.0.get(key) }
+    fn iter(&self) -> impl Iterator<Item = (&Self::Key, &Self::Value)> { self.0.iter() }
+    fn insert(&mut self, key: Self::Key, value: Self::Value) {
+        self.0.insert(key, value);
+    }
+    fn remove(&mut self, key: &Self::Key) { self.0.remove(key); }
+}
+
+struct Bold;
+impl Property<Attributes> for Bold {
+    const slot: usize = 0;
+    fn matches(attributes: &Attributes) -> bool {
+        attributes.get(&"bold") == Some(&1)
+    }
+}
+
+let mut attributes = Attributes::new();
+attributes.insert("font", 12);
+let original = AttributedString::<Attributes, Off, Off, (Bold,), 1>::new("Hi 🌍", attributes);
+let mut edited = original.to_mutable();
+edited.add_attribute(ByteOffset(3)..ByteOffset(7), "bold", 1);
+let snapshot = edited.to_immutable();
+
+assert_eq!(original.property_run_count::<Bold>(), 0);
+assert_eq!(snapshot.property_run_count::<Bold>(), 1);
+assert_eq!(snapshot.attribute_at(&"bold", ByteOffset(3)).0, Some(&1));
+edited.replace_text(ByteOffset(0)..ByteOffset(2), "Hello");
+assert_eq!(snapshot.text().string_in_range(ByteOffset(0)..ByteOffset(7)), "Hi 🌍");
+assert_eq!(edited.text().string_in_range(ByteOffset(0)..ByteOffset(10)), "Hello 🌍");
+```
+
+By default, newline and tab tracking are `Off` and no properties are tracked.
+The example selects one property using `(Bold,)` and a count of `1`. Built-in
+property tuples support one to three matchers; each must use a distinct slot
+within the configured count. Query only matchers in the configured property
+set: the API checks slot bounds, but does not check membership or slot
+uniqueness. Incorrect configuration can return incorrect property results.
+Property counts measure matching complete-map runs, not necessarily maximal
+adjacent regions with the same property value.
+
 Immutable and mutable attributed-string queries and edits accept
 `ByteOffset`/`Range<ByteOffset>` directly. Point queries and attribute-run
 operations use exact byte coordinates. Substrings and text replacements
@@ -66,8 +129,8 @@ cargo +1.90 check
 cargo +1.90 test
 ```
 
-For the optional Zed Rope comparison, see the
-[benchmark harness](benchmarks/rope-comparison/README.md).
+The source checkout also contains an optional Zed Rope comparison under
+`benchmarks/`; benchmarks are not included in the published crate.
 
 To measure internal `AttributeRuns` operations separately, run:
 
@@ -79,8 +142,9 @@ The output reports seven samples and their median in nanoseconds per operation
 for fragmented runs with no, sparse, and dense property matches. The fixture
 uses small `BTreeMap` attribute maps; results are workload- and machine-specific.
 
-Generate documentation for this crate, including private items, with
-`./scripts/generate-doc.sh`. The output is in `target/doc/attributed_string/`.
+Generate public documentation with `./scripts/generate-doc.sh`, or include
+private items with `cargo doc --no-deps --document-private-items`. The output
+is in `target/doc/attributed_string/`.
 
 The crate is licensed under Apache-2.0. The BigString design was informed by
 studying a private attributed-string implementation; no source from it was

@@ -1,5 +1,4 @@
-//! Attributed string library under development.
-
+#![doc = include_str!("../README.md")]
 #![allow(private_bounds)]
 
 mod attribute_runs;
