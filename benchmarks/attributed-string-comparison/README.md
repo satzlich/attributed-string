@@ -36,9 +36,8 @@ does not benchmark Unicode coordinate conversion. Attribute runs are divided
 into 256-unit segments with alternating `kind` values and distinct `tag`
 values. Query ranges are 128 units and edit ranges are 16 units.
 
-The Rust side uses `SortedVectorMap<&'static str, usize>` for attribute maps,
-matching the map implementation used by the textkit-rs comparison. Foundation
-continues to use its native attribute dictionaries.
+The Rust side uses `SortedVectorMap<&'static str, usize>` for attribute maps.
+Foundation uses its native attribute dictionaries.
 
 | Case | Attributed-string crate | Foundation |
 | --- | --- | --- |
