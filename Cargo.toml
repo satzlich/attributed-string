@@ -1,6 +1,7 @@
 [package]
 name = "attributed-string"
 version = "0.1.0"
+description = "Persistent UTF-8 attributed strings with mutable editing"
 edition = "2024"
 rust-version = "1.90"
 license = "Apache-2.0"
