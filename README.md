@@ -55,19 +55,28 @@ policy is `On`.
 Attributed strings use a caller-provided `AttributeMap`; no standard-map
 implementation is included. Maps must have stable contents and logical
 equality independent of iteration order, and edits must preserve snapshots.
-This example defines a small map and a tracked property, then edits a mutable
-copy while retaining the original snapshot:
+This example uses an enum for different attribute values, defines a tracked
+property, then edits a mutable copy while retaining the original snapshot.
+To run it, add `smol_str = "0.3.7"` and `sorted_vector_map = "0.2.1"` to your
+dependencies:
 
 ```rust
-use std::collections::BTreeMap;
 use attributed_string::{AttributeMap, AttributedString, ByteOffset, Off, Property};
+use smol_str::SmolStr;
+use sorted_vector_map::SortedVectorMap;
+
+#[derive(Clone, Debug, PartialEq)]
+enum Value {
+    FontSize(usize),
+    Bold(bool),
+}
 
 #[derive(Clone, Default, PartialEq)]
-struct Attributes(BTreeMap<&'static str, usize>);
+struct Attributes(SortedVectorMap<SmolStr, Value>);
 
 impl AttributeMap for Attributes {
-    type Key = &'static str;
-    type Value = usize;
+    type Key = SmolStr;
+    type Value = Value;
 
     fn new() -> Self { Self::default() }
     fn get(&self, key: &Self::Key) -> Option<&Self::Value> { self.0.get(key) }
@@ -82,20 +91,21 @@ struct Bold;
 impl Property<Attributes> for Bold {
     const slot: usize = 0;
     fn matches(attributes: &Attributes) -> bool {
-        attributes.get(&"bold") == Some(&1)
+        attributes.get(&SmolStr::new("bold")) == Some(&Value::Bold(true))
     }
 }
 
 let mut attributes = Attributes::new();
-attributes.insert("font", 12);
+attributes.insert(SmolStr::new("font"), Value::FontSize(12));
 let original = AttributedString::<Attributes, Off, Off, (Bold,), 1>::new("Hi 🌍", attributes);
 let mut edited = original.to_mutable();
-edited.add_attribute(ByteOffset(3)..ByteOffset(7), "bold", 1);
+let bold = SmolStr::new("bold");
+edited.add_attribute(ByteOffset(3)..ByteOffset(7), bold.clone(), Value::Bold(true));
 let snapshot = edited.to_immutable();
 
 assert_eq!(original.property_run_count::<Bold>(), 0);
 assert_eq!(snapshot.property_run_count::<Bold>(), 1);
-assert_eq!(snapshot.attribute_at(&"bold", ByteOffset(3)).0, Some(&1));
+assert_eq!(snapshot.attribute_at(&bold, ByteOffset(3)).0, Some(&Value::Bold(true)));
 edited.replace_text(ByteOffset(0)..ByteOffset(2), "Hello");
 assert_eq!(snapshot.text().string_in_range(ByteOffset(0)..ByteOffset(7)), "Hi 🌍");
 assert_eq!(edited.text().string_in_range(ByteOffset(0)..ByteOffset(10)), "Hello 🌍");
