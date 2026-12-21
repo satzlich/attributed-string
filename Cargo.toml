@@ -1,6 +1,6 @@
 [package]
 name = "attributed-string"
-version = "0.1.0"
+version = "0.1.1"
 description = "Persistent UTF-8 attributed strings with mutable editing"
 repository = "https://github.com/satzlich/attributed-string"
 edition = "2024"
