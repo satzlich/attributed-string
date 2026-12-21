@@ -6,13 +6,6 @@ Edits return new values without modifying the original. The crate provides
 `BigString` for text and `AttributedString` for text with caller-defined
 attributes and optional property indexing.
 
-## Usage
-
-Add the crate to your project:
-
-```sh
-cargo add attributed-string
-```
 
 ### BigString
 
@@ -63,37 +56,3 @@ let snapshot = edited.to_immutable();
 assert_eq!(original.text().len_bytes(), 5);
 assert_eq!(snapshot.text().len_bytes(), 2);
 ```
-
-The complete API, attribute-map contract, property tracking, range semantics,
-and offset normalization are documented in the Rustdoc. Generate it from this
-checkout with:
-
-```sh
-./scripts/generate-doc.sh
-```
-
-The generated documentation is written to
-`target/doc/attributed_string/`. Consult the source in `src/` for implementation
-details.
-
-## Development
-
-The minimum supported Rust version is 1.90.0 (edition 2024).
-
-```sh
-cargo +1.90 check
-cargo +1.90 test
-```
-
-Package and downstream-consumer checks:
-
-```sh
-python3 -m unittest discover -s scripts/tests -p 'test_*.py'
-python3 scripts/check_package.py
-python3 scripts/check_fresh_consumer.py
-```
-
-Run these with Rust 1.90 active. See `scripts/` for additional tooling and
-`benchmarks/` for optional source-checkout benchmarks.
-
-Licensed under Apache-2.0.
