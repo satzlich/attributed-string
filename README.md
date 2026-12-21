@@ -6,7 +6,6 @@ Edits return new values without modifying the original. The crate provides
 `BigString` for text and `AttributedString` for text with caller-defined
 attributes and optional property indexing.
 
-
 ### BigString
 
 `BigString` supports byte, UTF-8, UTF-16, and UTF-32 offsets. Enable newline or
@@ -29,15 +28,22 @@ assert_eq!(edited.byte_offset_of_newline(0), ByteOffset(6));
 produce immutable snapshots and mutable copies:
 
 ```rust
-use attributed_string::{AttributeMap, AttributedString, ByteOffset, NoProperties, Off};
-use std::collections::BTreeMap;
+use attributed_string::{AttributeMap, AttributedString, ByteOffset, Off, Property};
+use smol_str::SmolStr;
+use sorted_vector_map::SortedVectorMap;
+
+#[derive(Clone, Debug, PartialEq)]
+enum Value {
+    FontSize(usize),
+    Bold(bool),
+}
 
 #[derive(Clone, Default, PartialEq)]
-struct Attributes(BTreeMap<String, ()>);
+struct Attributes(SortedVectorMap<SmolStr, Value>);
 
 impl AttributeMap for Attributes {
-    type Key = String;
-    type Value = ();
+    type Key = SmolStr;
+    type Value = Value;
 
     fn new() -> Self { Self::default() }
     fn get(&self, key: &Self::Key) -> Option<&Self::Value> { self.0.get(key) }
@@ -46,13 +52,29 @@ impl AttributeMap for Attributes {
     fn remove(&mut self, key: &Self::Key) { self.0.remove(key); }
 }
 
-let original = AttributedString::<Attributes, Off, Off, NoProperties, 0>::new(
-    "Hello", Attributes::new(),
+struct Bold;
+impl Property<Attributes> for Bold {
+    const slot: usize = 0;
+
+    fn matches(attributes: &Attributes) -> bool {
+        attributes.get(&SmolStr::new("bold")) == Some(&Value::Bold(true))
+    }
+}
+
+let mut attributes = Attributes::new();
+attributes.insert(SmolStr::new("font"), Value::FontSize(12));
+let original = AttributedString::<Attributes, Off, Off, (Bold,), 1>::new(
+    "Hi 🌍",
+    attributes,
 );
 let mut edited = original.to_mutable();
-edited.replace_text(ByteOffset(0)..ByteOffset(5), "Hi");
+edited.add_attribute(
+    ByteOffset(3)..ByteOffset(7),
+    SmolStr::new("bold"),
+    Value::Bold(true),
+);
 let snapshot = edited.to_immutable();
 
-assert_eq!(original.text().len_bytes(), 5);
-assert_eq!(snapshot.text().len_bytes(), 2);
+assert_eq!(original.property_run_count::<Bold>(), 0);
+assert_eq!(snapshot.property_run_count::<Bold>(), 1);
 ```
